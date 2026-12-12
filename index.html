@@ -217,7 +217,7 @@ async function muat(){
   setTimeout(muat,document.hidden?30000:5000);
 }
 
-import('./kantor.js').then(({bangun})=>{
+import('/kantor-app').then(({bangun})=>{
   const k=bangun({wadah:$('kantor'),label:$('lapis'),pilih:buka});
   kantor=k;if(bots.length)k.susun(bots,pendek);
   $('kendali').hidden=false;

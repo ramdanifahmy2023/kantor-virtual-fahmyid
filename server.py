@@ -78,21 +78,31 @@ kunci_cache = threading.Lock()
 cache = {"pada": 0, "isi": None}
 
 
-STATIS = {"/": ("index.html", "text/html"), "/kantor.js": ("kantor.js", "text/javascript"),
+# Path "/kantor.js" dihindari: Cloudflare Tunnel (zona fahra.my.id) memblokir semua path berekstensi
+# .js sebelum sampai ke origin ini (terverifikasi: path sama tanpa ekstensi .js selalu lolos).
+STATIS = {"/": ("index.html", "text/html"), "/kantor-app": ("kantor.js", "text/javascript"),
           "/logo.png": ("logo.png", "image/png")}
 
 
 class Halaman(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"  # perlu Content-Length yang benar supaya proxy (Cloudflare Tunnel) bisa membaca body
+
     def kirim(self, kode, jenis, isi):
         self.send_response(kode)
         self.send_header("Content-Type", jenis if jenis.startswith("image/") else jenis + "; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(isi)))
+        self.send_header("Connection", "close")  # tutup tiap koneksi: hindari proxy memakai ulang koneksi yang bermasalah
+        self.close_connection = True
         self.end_headers()
         self.wfile.write(isi)
 
+    HOST_DIIZINKAN = (f"127.0.0.1:{PORT}", f"localhost:{PORT}", "virtual.fahra.my.id")
+
     def do_GET(self):
         # Tolak Host asing supaya situs lain tidak bisa membaca pesan bot lewat DNS rebinding.
-        if self.headers.get("Host") not in (f"127.0.0.1:{PORT}", f"localhost:{PORT}"):
+        # virtual.fahra.my.id diizinkan: hostname tunnel Cloudflare resmi untuk dashboard ini.
+        if self.headers.get("Host") not in self.HOST_DIIZINKAN:
             return self.kirim(403, "text/plain", b"ditolak")
         if self.path in STATIS:
             berkas, jenis = STATIS[self.path]
