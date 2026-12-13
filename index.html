@@ -46,8 +46,8 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 320px;min-height:0}
 .durasi{opacity:.85;font-weight:400}
 .sempit:not(.dekat) .ruang{display:none}
 /* Di layar sempit, bot santai/dijeda tetap jadi titik, juga saat denah dicubit: label muncul hanya saat disentuh/difokus. */
-.sempit .tag:is(.selesai,.jeda):not(:hover,:focus-visible,[aria-pressed=true]){font-size:0;width:24px;height:24px;padding:5px 0 0;background:none;box-shadow:none}
-.sempit .tag:is(.selesai,.jeda):not(:hover,:focus-visible,[aria-pressed=true]) .titik{margin:0 auto;display:block;width:10px;height:10px;box-shadow:0 0 0 2px #fff}
+:not(.dekat)>.tag:is(.selesai,.jeda):not(:hover,:focus-visible,[aria-pressed=true]){font-size:0;width:24px;height:24px;padding:5px 0 0;background:none;box-shadow:none}
+:not(.dekat)>.tag:is(.selesai,.jeda):not(:hover,:focus-visible,[aria-pressed=true]) .titik{margin:0 auto;display:block;width:10px;height:10px;box-shadow:0 0 0 2px #fff}
 #kendali{position:absolute;z-index:3;left:12px;right:12px;bottom:34px;display:flex;flex-wrap:wrap;gap:6px}
 #layar{position:absolute;z-index:4;top:10px;right:10px;display:flex;gap:6px}
 #tingkat{position:absolute;z-index:4;top:10px;left:10px;display:flex;gap:6px;flex-wrap:wrap;max-width:60%}
@@ -82,12 +82,28 @@ p.kosong:not(#detail *){border:1px dashed var(--garis);border-radius:var(--radiu
 .rangka{display:flex;flex-direction:column;gap:8px;margin:0 0 14px}
 .rangka[hidden]{display:none}
 .rangka i{display:block;height:44px;border-radius:8px;background:linear-gradient(90deg,#EEF2F6,#E2E8EF,#EEF2F6);background-size:200% 100%;animation:rangka 1.4s ease-in-out infinite}
+#kuota{margin:0 0 14px}
+#kuota .sub{font-size:12px;color:var(--redup);margin:0 0 8px}
+.kuota-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.sel-kuota{border:1px solid var(--garis);border-radius:10px;padding:10px 6px 8px;display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center;background:#fff}
+.sel-kuota.bahaya{border-color:#E7B9B4}
+.cincin{position:relative;width:68px;height:68px}
+.cincin svg{width:100%;height:100%;transform:rotate(-90deg)}
+.cincin circle{fill:none;stroke-width:9}
+.cincin .lat{stroke:#E6EAEF}
+.cincin .arc{stroke:var(--c);stroke-linecap:round}
+.cincin b{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:1px;font-size:17px;font-variant-numeric:tabular-nums}
+.cincin b small{font-size:10px;font-weight:600;color:var(--redup);margin-top:4px}
+.sel-kuota .nm{font-weight:700;font-size:13px;overflow-wrap:anywhere}
+.sel-kuota .rs{font-size:12px;color:var(--redup)}
+.sel-kuota.ok{--c:#0B7A79}.sel-kuota.warn{--c:#9A6A00}.sel-kuota.bahaya{--c:#B02E25}
+.sel-kuota.ok .lencana{--kb:#DDF3F1;--kt:#08615F}.sel-kuota.warn .lencana{--kb:#FBEFC8;--kt:#7A5400}.sel-kuota.bahaya .lencana{--kb:#FBE4E1;--kt:#8F2118}
 @keyframes rangka{to{background-position:-200% 0}}
 @media (prefers-reduced-motion:reduce){.rangka i{animation:none}}
 #detail .isi{white-space:pre-wrap;background:#F1F5F9;border-radius:12px;padding:10px 12px;max-height:260px;overflow:auto;font-size:13px}
 #galat{background:#FBE9E7;color:var(--gagal);border-radius:12px;padding:10px 12px;margin:0 0 12px}
 #kendali[hidden]{display:none}
-@media (max-width:800px){#kendali button{min-height:44px;padding:4px 9px;font-size:12px}#kendali{display:grid;grid-template-columns:repeat(3,1fr);top:100%;bottom:auto}#kendali:not([hidden])~#pesanKantor{display:none}body{height:auto}main{grid-template-columns:minmax(0,1fr)}#kantor{height:max(380px,56vh);overflow:visible;margin-bottom:108px}aside{overflow:visible;display:flex;flex-direction:column}#galat{order:-4}#cariBot{order:-3}#memuat{order:-3}.grup-perlu{order:-2}.tag{font-size:11px;padding:0 6px}}
+@media (max-width:800px){#kendali button{min-height:44px;padding:4px 9px;font-size:12px}#kendali{display:grid;grid-template-columns:repeat(3,1fr);top:100%;bottom:auto}#kendali:not([hidden])~#pesanKantor{display:none}body{height:auto}main{grid-template-columns:minmax(0,1fr)}#kantor{height:max(380px,56vh);overflow:visible;margin-bottom:108px}aside{overflow:visible;display:flex;flex-direction:column}#galat{order:-4}#cariBot{order:-3}#memuat{order:-3}.grup-perlu{order:-2}#kuota{order:-1}.kuota-grid{display:flex;overflow-x:auto;gap:8px}.sel-kuota{min-width:112px;flex:1}.tag{font-size:11px;padding:0 6px}}
 /* Mode bersih: hanya denah. */
 body.bersih{height:100vh;grid-template-rows:1fr}
 .bersih header,.bersih aside,.bersih #kendali,.bersih #pesanKantor,.bersih #ringkasan{display:none}
@@ -137,6 +153,7 @@ body.bersih{height:100vh;grid-template-rows:1fr}
     <p id="galat" role="alert" hidden></p>
     <input type="search" id="cariBot" placeholder="Cari nama bot…" aria-label="Cari nama bot">
     <div id="memuat" class="rangka" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <section id="kuota" aria-labelledby="kuotaJudul"><h2 id="kuotaJudul">Sisa kuota model</h2><p class="sub" id="kuotaSub"></p><div class="kuota-grid" id="kuotaIsi"></div></section>
     <h2>Sedang bekerja</h2><ul id="aktif"></ul><p class="kosong" id="aktifKosong" hidden>Tidak ada yang sedang bekerja.</p>
     <h2 class="grup-perlu">Perlu Boss</h2><ul id="perlu" class="grup-perlu"></ul><p class="kosong grup-perlu" id="perluKosong" hidden>Tidak ada yang menunggu.</p>
     <h2>Detail bot</h2><div id="detail"><p class="kosong">Pilih bot di denah atau di daftar.</p></div>
@@ -234,6 +251,26 @@ function tampil(){
   ringkasan();
   kantor?.susun(bots,pendek);detail();
 }
+function selisih(iso){const ms=new Date(iso)-Date.now();if(isNaN(ms))return'';if(ms<=0)return'sudah reset';const m=Math.round(ms/60000);return m<60?`reset ${m} m`:m<1440?`reset ${Math.floor(m/60)} j ${String(m%60).padStart(2,'0')} m`:`reset ${Math.floor(m/1440)} h`}
+function umur(iso){const m=Math.floor((Date.now()-new Date(iso))/60000);return isNaN(m)?'':m<1?'baru saja':m<60?`${m} menit lalu`:m<1440?`${Math.floor(m/60)} jam lalu`:`${Math.floor(m/1440)} hari lalu`}
+const NS='http://www.w3.org/2000/svg',K=2*Math.PI*34;
+function cincin(p){const svg=document.createElementNS(NS,'svg');svg.setAttribute('viewBox','0 0 80 80');svg.setAttribute('aria-hidden','true');
+  for(const kelas of['lat','arc']){const c=document.createElementNS(NS,'circle');c.setAttribute('class',kelas);c.setAttribute('cx',40);c.setAttribute('cy',40);c.setAttribute('r',34);
+    if(kelas==='arc')c.setAttribute('stroke-dasharray',`${K*p/100} ${K}`);svg.append(c)}return svg}
+async function muatKuota(){
+  try{
+    const r=await fetch('/api/kuota',{signal:AbortSignal.timeout(10000)}),d=await r.json();
+    const isi=$('kuotaIsi'),lama=d.diperbarui&&Date.now()-new Date(d.diperbarui)>6*3600e3;
+    if(!d.model.length){isi.replaceChildren(el('p','Belum ada data kuota. Minta Fahra mengisi berkas kuota (contoh: kuota.contoh.json).','kosong'));$('kuotaSub').textContent='';return}
+    $('kuotaSub').textContent=(lama?'Data lama, mungkin sudah berubah. ':'')+'Diperbarui '+umur(d.diperbarui)+'.';
+    isi.replaceChildren(...d.model.map(m=>{
+      const s=m.sisa<15?'bahaya':m.sisa<40?'warn':'ok',t={ok:'Aman',warn:'Menipis',bahaya:'Hampir habis'}[s];
+      const c=el('div',null,'sel-kuota '+s),w=el('div',null,'cincin');w.setAttribute('role','img');w.setAttribute('aria-label',`${m.nama}, sisa ${m.sisa} persen, ${t}`);
+      const b=el('b',String(m.sisa));b.append(el('small','%'));w.append(cincin(m.sisa),b);
+      c.append(w,el('div',m.nama,'nm'));if(m.reset)c.append(el('div',selisih(m.reset),'rs'));c.append(el('span',t,'lencana'));return c}));
+  }catch{$('kuotaIsi').replaceChildren(el('p','Data kuota tidak terbaca. Mencoba lagi otomatis.','kosong'))}
+}
+muatKuota();setInterval(muatKuota,60000);
 async function muat(){
   try{
     const r=await fetch('/api/state',{signal:AbortSignal.timeout(40000)}),data=await r.json();

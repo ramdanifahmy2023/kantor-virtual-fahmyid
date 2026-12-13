@@ -626,7 +626,8 @@ export function bangun({ wadah, label, pilih }) {
     const urutan = [...orang.values()].sort((a, b) => (a.keadaan === 'selesai') - (b.keadaan === 'selesai'));
     for (const m of urutan) {
       if (!m.grup.visible) { m.tag.hidden = true; continue; }
-      m.akar.getWorldPosition(wv); tempel(m.tag, wv.x, wv.y + 2.9, wv.z, terpasang);
+      const titikSaja = (m.keadaan === 'selesai' || m.keadaan === 'jeda') && !label.classList.contains('dekat') && dipilih !== m.id;
+      m.akar.getWorldPosition(wv); tempel(m.tag, wv.x, wv.y + 2.9, wv.z, titikSaja ? null : terpasang); // titik kecil tidak perlu saling dorong
     }
     for (const r of ruang) { if (!r.grup.visible) { r.d.hidden = true; continue; } r.grup.localToWorld(wv.set(r.x, .2, r.z)); tempel(r.d, wv.x, wv.y, wv.z); }
   }

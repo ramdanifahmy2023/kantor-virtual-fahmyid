@@ -129,6 +129,25 @@ cache = {"pada": 0, "isi": None}
 
 # Path "/kantor.js" dihindari: Cloudflare Tunnel (zona fahra.my.id) memblokir semua path berekstensi
 # .js sebelum sampai ke origin ini (terverifikasi: path sama tanpa ekstensi .js selalu lolos).
+KUOTA = Path.home() / ".config" / "kantor-virtual" / "kuota.json"
+
+
+def baca_kuota(berkas=KUOTA):
+    """Sisa kuota model dari berkas yang diisi manual. Tanpa berkas atau isi rusak: daftar kosong, tidak pernah angka karangan."""
+    try:
+        mentah = json.loads(Path(berkas).read_text())
+        model = []
+        for m in mentah.get("model", [])[:8]:
+            sisa = m.get("sisa")
+            if isinstance(m.get("nama"), str) and isinstance(sisa, (int, float)) and not isinstance(sisa, bool) and 0 <= sisa <= 100:
+                reset = m.get("reset") if isinstance(m.get("reset"), str) else None
+                model.append({"nama": m["nama"][:30], "sisa": round(sisa), "reset": reset})
+        pada = mentah.get("diperbarui") if isinstance(mentah.get("diperbarui"), str) else None
+        return {"model": model, "diperbarui": pada}
+    except (OSError, ValueError, AttributeError):
+        return {"model": [], "diperbarui": None}
+
+
 STATIS = {"/": ("index.html", "text/html"), "/kantor-app": ("kantor.js", "text/javascript"),
           "/logo.png": ("logo.png", "image/png")}
 
@@ -186,6 +205,8 @@ class Halaman(BaseHTTPRequestHandler):
         if self.path in STATIS:
             berkas, jenis = STATIS[self.path]
             return self.kirim(200, jenis, (Path(__file__).parent / berkas).read_bytes())
+        if self.path == "/api/kuota":
+            return self.kirim(200, "application/json", json.dumps(baca_kuota()).encode())
         if self.path != "/api/state":
             return self.kirim(404, "text/plain", b"tidak ada")
         try:
@@ -208,7 +229,22 @@ class Halaman(BaseHTTPRequestHandler):
         pass
 
 
+def uji_kuota():
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        b = Path(d) / "k.json"
+        assert baca_kuota(b) == {"model": [], "diperbarui": None}  # tanpa berkas: kosong
+        b.write_text(json.dumps({"diperbarui": "2026-12-13T10:00:00+07:00", "model": [
+            {"nama": "Claude", "sisa": 62.4, "reset": "2026-12-13T14:00:00+07:00"},
+            {"nama": "Rusak", "sisa": 140}, {"nama": 5, "sisa": 10}, {"nama": "Benar", "sisa": True}]}))
+        h = baca_kuota(b)
+        assert [m["nama"] for m in h["model"]] == ["Claude"] and h["model"][0]["sisa"] == 62  # yang tidak valid dibuang
+        b.write_text("bukan json")
+        assert baca_kuota(b)["model"] == []
+
+
 def uji():
+    uji_kuota()
     t = 10 * HARI
     bot = {"id": "1", "name": "Oji Operasional Nebula"}
     def satu(agents=(), runs=(), b=bot):
