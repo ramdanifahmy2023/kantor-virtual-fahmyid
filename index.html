@@ -67,7 +67,7 @@ li button span:last-child{margin-left:auto;font-size:13px;color:var(--k)}
 #detail .isi{white-space:pre-wrap;background:#F1F5F9;border-radius:12px;padding:10px 12px;max-height:260px;overflow:auto;font-size:13px}
 #galat{background:#FBE9E7;color:var(--gagal);border-radius:12px;padding:10px 12px;margin:0 0 12px}
 #kendali[hidden]{display:none}
-@media (max-width:800px){#kendali button{min-height:44px;padding:4px 9px;font-size:12px}#kendali{display:grid;grid-template-columns:repeat(3,1fr);top:100%;bottom:auto}#kendali:not([hidden])~#pesanKantor{display:none}body{height:auto}main{grid-template-columns:minmax(0,1fr)}#kantor{height:max(340px,46vh);overflow:visible;margin-bottom:108px}aside{overflow:visible}.tag{font-size:11px;padding:0 6px}}
+@media (max-width:800px){#kendali button{min-height:44px;padding:4px 9px;font-size:12px}#kendali{display:grid;grid-template-columns:repeat(3,1fr);top:100%;bottom:auto}#kendali:not([hidden])~#pesanKantor{display:none}body{height:auto}main{grid-template-columns:minmax(0,1fr)}#kantor{height:max(340px,46vh);overflow:visible;margin-bottom:108px}aside{overflow:visible;display:flex;flex-direction:column}#galat{order:-2}.grup-perlu{order:-1}.tag{font-size:11px;padding:0 6px}}
 /* Mode bersih: hanya denah. */
 body.bersih{height:100vh;grid-template-rows:1fr}
 .bersih header,.bersih aside,.bersih #kendali,.bersih #pesanKantor,.bersih #ringkasan{display:none}
@@ -117,7 +117,7 @@ body.bersih{height:100vh;grid-template-rows:1fr}
     <p id="galat" role="alert" hidden></p>
     <input type="search" id="cariBot" placeholder="Cari nama bot…" aria-label="Cari nama bot">
     <h2>Sedang bekerja</h2><ul id="aktif"></ul><p class="kosong" id="aktifKosong" hidden>Tidak ada yang sedang bekerja.</p>
-    <h2>Perlu Boss</h2><ul id="perlu"></ul><p class="kosong" id="perluKosong" hidden>Tidak ada yang menunggu.</p>
+    <h2 class="grup-perlu">Perlu Boss</h2><ul id="perlu" class="grup-perlu"></ul><p class="kosong grup-perlu" id="perluKosong" hidden>Tidak ada yang menunggu.</p>
     <h2>Detail bot</h2><div id="detail"><p class="kosong">Pilih bot di denah atau di daftar.</p></div>
     <div id="semua"></div>
   </aside>
@@ -200,6 +200,9 @@ function tampil(){
   renderSidebar();
   const n=s=>bots.filter(b=>b.keadaan===s).length;
   $('ringkas').textContent=bots.length?`${n('kerja')} bekerja, ${n('boss')} menunggu Boss, ${n('gagal')} gagal, ${n('selesai')} santai dari ${bots.length} bot`:'Belum ada bot di Orca.';
+  // Judul tab menampilkan jumlah yang perlu perhatian, supaya terlihat dari tab lain.
+  const perhatian=n('boss')+n('gagal');
+  document.title=(perhatian?`(${perhatian}) `:'')+'Kantor FahmyID';
   ringkasan();
   kantor?.susun(bots,pendek);detail();
 }
