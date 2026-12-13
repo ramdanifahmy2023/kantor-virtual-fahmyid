@@ -74,24 +74,6 @@ export function bangun({ wadah, label, pilih }) {
     return pasang(new T.Mesh(geo, bahan(c)), x, y + h / 2, z, g);
   };
 
-  // ---- Logo gedung (dipakai di dinding tiap lantai), bukan di karakter ----
-  const logoImg = new Image(); logoImg.src = '/logo.png';
-  function papanLogo() {
-    const k = document.createElement('canvas'); k.width = 1024; k.height = 256;
-    const t = new T.CanvasTexture(k); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8;
-    const gambar = () => {
-      const c = k.getContext('2d');
-      c.fillStyle = '#0F345B'; c.fillRect(0, 0, 1024, 256);
-      c.strokeStyle = '#E5B423'; c.lineWidth = 12; c.strokeRect(6, 6, 1012, 244);
-      if (logoImg.naturalWidth) c.drawImage(logoImg, 44, 32, 204, 192);
-      c.fillStyle = '#fff'; c.font = '700 80px system-ui,sans-serif';
-      c.fillText('PT FAHMYID', 290, 118); c.fillText('DIGITAL GROUP', 290, 204);
-      t.needsUpdate = true;
-    };
-    gambar(); logoImg.addEventListener('load', gambar);
-    return new T.MeshBasicMaterial({ map: t });
-  }
-  const logoMat = papanLogo();
 
   // ---- Tiga lantai ----
   const lantai = [0, 1, 2].map(() => { const g = new T.Group(); sc.add(g); return g; });
@@ -100,7 +82,7 @@ export function bangun({ wadah, label, pilih }) {
   const langit = new T.MeshBasicMaterial({ color: jam < 5 || jam >= 19 ? '#1B2F55' : jam >= 16 ? '#F2A65A' : '#A8D8F0' });
   const kacaMalam = new T.MeshBasicMaterial({ color: '#FFD98C', transparent: true, opacity: .55 });
   const dinding = [];
-  function cangkang(g, fi, plang) {
+  function cangkang(g, fi) {
     [[0, -1, 43, 17.3], [0, 1, 43, 17.3], [-1, 0, 35, 21.3], [1, 0, 35, 21.3]].forEach(([nx, nz, panjang, jarak], i) => {
       const d = new T.Group(); g.add(d);
       d.position.set(nx * jarak, 0, nz * jarak); d.rotation.y = menghadap(nx, nz);
@@ -110,7 +92,6 @@ export function bangun({ wadah, label, pilih }) {
         if (malam) { const glow = new T.Mesh(new T.PlaneGeometry(2.75, 1.3), kacaMalam); glow.position.set(x, 1.5, .25); d.add(glow); }
         box(.1, 1.5, .06, '#ffffff', x, .75, .27, d); box(3.2, .1, .06, '#ffffff', x, 1.5, .27, d);
       }
-      if (plang && i === 0) { const pl = new T.Mesh(new T.PlaneGeometry(9.6, 2.2), logoMat); pl.position.set(0, 1.7, .23); d.add(pl); }
       dinding.push({ d, nx, nz, fi });
     });
   }
@@ -239,9 +220,7 @@ export function bangun({ wadah, label, pilih }) {
   box(6.4, .05, 11.8, '#3B3560', 3.9, 0, 7.6, g3);  // game
   box(5.6, .05, 11.8, '#3A3F48', 10.2, 0, 7.6, g3); // gym
   box(4.8, .05, 11.8, '#1F4560', 15.6, 0, 7.6, g3); // tidur
-  const lantaiLogo = new T.Mesh(new T.PlaneGeometry(9, 2.25), logoMat);
-  lantaiLogo.rotation.x = -Math.PI / 2; lantaiLogo.position.set(0, .07, 0); g3.add(lantaiLogo);
-  cangkang(g3, 2, true);
+  cangkang(g3, 2);
   [[-17.6, -13.6], [17.6, -13.6], [-17.6, 13.6], [17.6, 13.6], [-7.8, 13], [8, 13]].forEach(p => tanaman(...p, g3));
 
   // ---- Kaca pembatas ruangan (konsep industrial) + aksesoris dinding lantai kantor ----
@@ -345,7 +324,7 @@ export function bangun({ wadah, label, pilih }) {
   box(43, .6, 35, '#C7CBD2', 0, -.6, 0, g2);
   box(20, .05, 24, '#1F6E63', -10.5, 0, -1, g2);   // karpet musola (barat)
   box(18, .05, 24, '#D8C49A', 9.5, 0, -1, g2);     // lantai dapur (timur)
-  cangkang(g2, 1, true);
+  cangkang(g2, 1);
   tanaman(-18, 13.4, g2); tanaman(18, 13.4, g2); tanaman(-1, 13.4, g2);
   partisiZ(0, -14, 1, g2);
   jamDinding(-.04, 2.1, -4, -Math.PI / 2, g2); kanvas(-.04, 1.75, -9, -Math.PI / 2, g2, 'JAGA SOLAT\nJAGA HATI', '#15605A', '#F4F1EA');
@@ -378,7 +357,7 @@ export function bangun({ wadah, label, pilih }) {
   for (let x = -17; x <= 17; x += 1.6) box(.12, .02, 33, '#C9CDD3', x, 0, 0, g1); // garis slot samar
   box(43, .02, 3, '#2B2F36', 0, .01, 0, g1); // jalur tengah
   for (let x = -18; x <= 18; x += 2) box(1, .03, .12, '#E5B423', x, .02, 0, g1);
-  cangkang(g1, 0, true);
+  cangkang(g1, 0);
   box(2.4, 2.4, 2, '#20242B', 19, 0, -14, g1); box(2.6, .2, 2.2, '#0F345B', 19, 2.4, -14, g1); // pos satpam
 
   // ---- Gerbang & pagar depan ----
@@ -390,7 +369,6 @@ export function bangun({ wadah, label, pilih }) {
   }
   pilarGerbang(-6, -15.5, g1); pilarGerbang(6, -15.5, g1);
   box(12.4, .3, .5, '#0F345B', 0, 3.2, -15.5, g1);
-  { const pl = new T.Mesh(new T.PlaneGeometry(9, 1.3), logoMat); pl.position.set(0, 2.5, -15.25); g1.add(pl); }
   for (let x = -19.5; x <= -7; x += 2.5) pagarSegmen(x, -15.5, g1);
   for (let x = 7; x <= 19.5; x += 2.5) pagarSegmen(x, -15.5, g1);
   const slot = [];
