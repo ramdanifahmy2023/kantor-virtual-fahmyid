@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Kantor FahmyID: pantau bot Orca. Jalankan: python3 server.py  |  uji: python3 server.py --uji"""
 import hashlib
+from datetime import datetime
 import hmac
 import json
 import secrets
@@ -129,23 +130,77 @@ cache = {"pada": 0, "isi": None}
 
 # Path "/kantor.js" dihindari: Cloudflare Tunnel (zona fahra.my.id) memblokir semua path berekstensi
 # .js sebelum sampai ke origin ini (terverifikasi: path sama tanpa ekstensi .js selalu lolos).
-KUOTA = Path.home() / ".config" / "kantor-virtual" / "kuota.json"
+ORCA_DATA = Path.home() / "Library" / "Application Support" / "orca"
+MODEL_KUOTA = (("claude", "Claude", "session", "weekly"), ("codex", "Codex (GPT)", "session", "weekly"),
+               ("antigravity", "Gemini / AGY", "gemini-5h", "gemini-weekly"), ("grok", "Grok", None, "weekly"))
 
 
-def baca_kuota(berkas=KUOTA):
-    """Sisa kuota model dari berkas yang diisi manual. Tanpa berkas atau isi rusak: daftar kosong, tidak pernah angka karangan."""
-    try:
-        mentah = json.loads(Path(berkas).read_text())
-        model = []
-        for m in mentah.get("model", [])[:8]:
-            sisa = m.get("sisa")
-            if isinstance(m.get("nama"), str) and isinstance(sisa, (int, float)) and not isinstance(sisa, bool) and 0 <= sisa <= 100:
-                reset = m.get("reset") if isinstance(m.get("reset"), str) else None
-                model.append({"nama": m["nama"][:30], "sisa": round(sisa), "reset": reset})
-        pada = mentah.get("diperbarui") if isinstance(mentah.get("diperbarui"), str) else None
-        return {"model": model, "diperbarui": pada}
-    except (OSError, ValueError, AttributeError):
-        return {"model": [], "diperbarui": None}
+def _baca(titik, sekarang):
+    """Satu pembacaan Orca: [waktu, persen terpakai, waktu reset]. Sudah lewat waktu reset berarti kuota kembali penuh."""
+    _, pakai, reset = titik
+    sisa = 100 if reset and reset < sekarang else max(0, min(100, round(100 - pakai)))
+    iso = datetime.fromtimestamp(reset).astimezone().isoformat() if reset and reset >= sekarang else None
+    return {"sisa": sisa, "reset": iso}
+
+
+def rangkum_kuota(seri, aktif, sekarang):
+    """Sisa kuota per model dari catatan pembacaan Orca (hanya baca). Akun aktif ditampilkan, akun lain dihitung sebagai cadangan."""
+    model, terbaru = [], 0
+    for prov, nama, w_sesi, w_minggu in MODEL_KUOTA:
+        wins = [w for w in (w_sesi, w_minggu) if w]
+        akun = {}
+        for kunci, v in seri.items():
+            _, p, aid, w = kunci.split("|")
+            if p == prov and w in wins and v.get("points"):
+                akun.setdefault(aid, {})[w] = v["points"][-1]
+        if not akun:
+            continue
+        pilih = aktif.get(prov) if aktif.get(prov) in akun else "default" if "default" in akun else next(iter(akun))
+        bacaan = {w: _baca(t, sekarang) for w, t in akun[pilih].items()}
+        terbaru = max(terbaru, max(t[0] for t in akun[pilih].values()))
+        sesi, minggu = bacaan.get(w_sesi), bacaan.get(w_minggu)
+        ketat = min((b["sisa"] for b in (sesi, minggu) if b), default=None)
+        if ketat is None:
+            continue
+        item = {"nama": nama, "sisa": ketat, "sesi": sesi, "minggu": minggu,
+                "batas": "sesi" if sesi and sesi["sisa"] == ketat else "minggu"}
+        lain = [a for a in akun if a not in (pilih, "default")]
+        if lain:
+            siap = sum(all(_baca(t, sekarang)["sisa"] >= 20 for t in akun[a].values()) and len(akun[a]) == len(wins) for a in lain)
+            item["cadangan"] = {"total": len(lain), "siap": siap}
+        model.append(item)
+    pada = datetime.fromtimestamp(terbaru).astimezone().isoformat() if terbaru else None
+    return {"model": model, "diperbarui": pada}
+
+
+_kuota_cache = {"pada": 0, "isi": {"model": [], "diperbarui": None}}
+_akun_aktif = {"pada": 0, "isi": {}}
+
+
+def akun_aktif():
+    """Akun yang sedang dipakai Orca. Gagal atau lambat bukan masalah: tampilan jatuh ke akun bawaan."""
+    def segarkan():
+        try:
+            keluar = subprocess.run(["orca", "account", "list", "--json"], capture_output=True, text=True, timeout=30).stdout
+            hasil = json.loads(keluar).get("result", {})
+            _akun_aktif["isi"] = {p: v.get("activeAccountId") for p, v in hasil.items() if isinstance(v, dict)}
+        except (OSError, ValueError, AttributeError, subprocess.SubprocessError) as e:
+            print("akun aktif tidak terbaca:", e, file=sys.stderr)
+    if time.time() - _akun_aktif["pada"] > 300:   # lambat (sekitar 10 detik), jadi di latar belakang; sementara pakai nilai lama
+        _akun_aktif["pada"] = time.time()
+        threading.Thread(target=segarkan, daemon=True).start()
+    return _akun_aktif["isi"]
+
+
+def baca_kuota():
+    if time.time() - _kuota_cache["pada"] > 30:
+        _kuota_cache["pada"] = time.time()
+        try:
+            seri = json.loads((ORCA_DATA / "orca-usage-readings.json").read_text()).get("series", {})
+            _kuota_cache["isi"] = rangkum_kuota(seri, akun_aktif(), time.time())
+        except (OSError, ValueError, AttributeError) as e:
+            print("gagal membaca kuota:", e, file=sys.stderr)
+    return _kuota_cache["isi"]
 
 
 STATIS = {"/": ("index.html", "text/html"), "/kantor-app": ("kantor.js", "text/javascript"),
@@ -230,17 +285,22 @@ class Halaman(BaseHTTPRequestHandler):
 
 
 def uji_kuota():
-    import tempfile
-    with tempfile.TemporaryDirectory() as d:
-        b = Path(d) / "k.json"
-        assert baca_kuota(b) == {"model": [], "diperbarui": None}  # tanpa berkas: kosong
-        b.write_text(json.dumps({"diperbarui": "2026-12-13T10:00:00+07:00", "model": [
-            {"nama": "Claude", "sisa": 62.4, "reset": "2026-12-13T14:00:00+07:00"},
-            {"nama": "Rusak", "sisa": 140}, {"nama": 5, "sisa": 10}, {"nama": "Benar", "sisa": True}]}))
-        h = baca_kuota(b)
-        assert [m["nama"] for m in h["model"]] == ["Claude"] and h["model"][0]["sisa"] == 62  # yang tidak valid dibuang
-        b.write_text("bukan json")
-        assert baca_kuota(b)["model"] == []
+    t = 1_000_000
+    def seri(prov, aid, w, pakai, reset): return {f"local|{prov}|{aid}|{w}": {"points": [[t - 60, pakai, reset]]}}
+    d = {}
+    d.update(seri("claude", "default", "session", 22, t + 3600)); d.update(seri("claude", "default", "weekly", 42, t + 90000))
+    d.update(seri("codex", "A", "session", 89, t + 600)); d.update(seri("codex", "A", "weekly", 45, t + 90000))
+    d.update(seri("codex", "B", "session", 0, t + 600)); d.update(seri("codex", "B", "weekly", 30, t + 90000))
+    d.update(seri("codex", "C", "session", 100, t + 600)); d.update(seri("codex", "C", "weekly", 10, t + 90000))
+    d.update(seri("grok", "default", "weekly", 93, t - 5))   # sudah lewat waktu reset: kembali penuh
+    h = rangkum_kuota(d, {"codex": "A"}, t)
+    m = {x["nama"]: x for x in h["model"]}
+    assert m["Claude"]["sisa"] == 58 and m["Claude"]["batas"] == "minggu"      # yang paling ketat menang
+    assert m["Codex (GPT)"]["sisa"] == 11 and m["Codex (GPT)"]["batas"] == "sesi"
+    assert m["Codex (GPT)"]["cadangan"] == {"total": 2, "siap": 1}              # hanya B yang masih >= 20% di sesi dan minggu
+    assert m["Grok"]["sisa"] == 100 and m["Grok"]["minggu"]["reset"] is None
+    assert "Gemini / AGY" not in m                                                # tanpa pembacaan: tidak ditampilkan
+    assert rangkum_kuota({}, {}, t) == {"model": [], "diperbarui": None}
 
 
 def uji():
@@ -278,4 +338,5 @@ if __name__ == "__main__":
         uji()
     else:
         print(f"Kantor FahmyID: http://127.0.0.1:{PORT}")
+        akun_aktif()  # mulai membaca akun aktif sekarang, supaya kuota pertama sudah memakai akun yang benar
         ThreadingHTTPServer(("127.0.0.1", PORT), Halaman).serve_forever()
