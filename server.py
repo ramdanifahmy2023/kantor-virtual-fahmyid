@@ -106,7 +106,7 @@ def rangkum(bots, agents, automations, runs, sekarang):
 
 
 def orca(*perintah, kunci):
-    out = subprocess.run(["orca", *perintah, "--json"], capture_output=True, text=True, timeout=30, check=True).stdout
+    out = subprocess.run(["orca", *perintah, "--json"], capture_output=True, text=True, timeout=10, check=True).stdout
     data = json.loads(out)
     if not data.get("ok", True):
         raise RuntimeError(data.get("error", {}).get("message", "orca gagal"))
@@ -191,11 +191,17 @@ class Halaman(BaseHTTPRequestHandler):
         try:
             with kunci_cache:
                 if time.time() - cache["pada"] > 4:
-                    cache.update(isi=ambil(), pada=time.time())
+                    try:
+                        cache.update(isi=ambil())
+                    except Exception as e:
+                        # Orca sedang lambat: pakai data terakhir yang berhasil, dan coba lagi setelah 4 detik.
+                        print("gagal membaca Orca:", e, file=sys.stderr)
+                        if cache["isi"] is None:
+                            raise
+                    cache["pada"] = time.time()
                 isi = cache["isi"]
             self.kirim(200, "application/json", json.dumps(isi).encode())
-        except Exception as e:
-            print("gagal membaca Orca:", e, file=sys.stderr)
+        except Exception:
             self.kirim(503, "application/json", json.dumps({"galat": "Orca tidak terbaca. Pastikan Orca terbuka."}).encode())
 
     def log_message(self, *a):
