@@ -188,6 +188,8 @@ export function bangun({ wadah, label, pilih }) {
     })();
   }
   const EMOJI_AKT = { ngopi: '☕', game: '🎮', tidur: '💤', solat: '🙏' };
+  // Gelembung pikiran bot yang sedang bekerja: emoji naik pelan, memudar, lalu diganti. Menunggu Boss dan gagal tetap diam dan bergoyang.
+  const EMOJI_KERJA = ['💻', '⚙️', '💡', '📝'], EMOJI_TETAP = { boss: '❓', gagal: '⚠️' };
 
   // ---- Detail atap (AC, tandon, tiang bendera; tampil hanya di tampilan Gedung) ----
   const atapGrup = new T.Group(); sc.add(atapGrup); atapGrup.position.y = 2 * LT;
@@ -441,8 +443,9 @@ export function bangun({ wadah, label, pilih }) {
     [.14, .2, .27].forEach(s => box(s, s, s, '#ffffff', 0, 0, 0, zz));
     const tanda = new T.Mesh(new T.OctahedronGeometry(.5), new T.MeshBasicMaterial()); akar.add(tanda);
     const emoji = new T.Sprite(emojiMat('☕')); emoji.scale.set(.85, .85, 1); emoji.position.set(0, 2.75, 0); emoji.visible = false; akar.add(emoji);
+    const gelembung = new T.Sprite(emojiMat('💻').clone()); gelembung.scale.set(.8, .8, 1); gelembung.visible = false; akar.add(gelembung);
     const tag = document.createElement('button'); tag.type = 'button'; tag.onclick = () => pilih(b.id); label.append(tag);
-    return { id: b.id, akar, tubuh, kaki, tangan, prop, zz, tanda, emoji, emojiKey: '', diperbarui: 0, tag, fase: n % 97 / 10, grup: g3, fi: 2, spot: null, rute: [], sisa: 0, lari: 0, teks: '' };
+    return { id: b.id, akar, tubuh, kaki, tangan, prop, zz, tanda, emoji, gelembung, gKey: '', emojiKey: '', diperbarui: 0, tag, fase: n % 97 / 10, grup: g3, fi: 2, spot: null, rute: [], sisa: 0, lari: 0, teks: '' };
   }
 
   function bebasAct(act, kecuali) {
@@ -548,6 +551,20 @@ export function bangun({ wadah, label, pilih }) {
     const ikonAkt = EMOJI_AKT[o.spot.act];
     o.emoji.visible = diam && !!ikonAkt;
     if (o.emoji.visible && o.emojiKey !== ikonAkt) { o.emoji.material = emojiMat(ikonAkt); o.emojiKey = ikonAkt; }
+    const tetap = EMOJI_TETAP[o.keadaan], bekerja = o.keadaan === 'kerja' && !tenang.matches;
+    o.gelembung.visible = diam && !ikonAkt && (!!tetap || o.keadaan === 'kerja');
+    if (o.gelembung.visible) {
+      const u = (s + o.fase) / 2.6, f = u % 1, ikon = tetap || EMOJI_KERJA[Math.floor(u) % EMOJI_KERJA.length];
+      if (o.gKey !== ikon) { o.gelembung.material.map = emojiMat(ikon).map; o.gelembung.material.needsUpdate = true; o.gKey = ikon; }
+      if (bekerja) {
+        o.gelembung.position.set(-1.9 + Math.sin(u * 5) * .1, 3.5 + f * 1.1, 0);
+        o.gelembung.material.opacity = Math.min(1, f * 6, (1 - f) * 4);
+        o.gelembung.scale.setScalar(.9 + Math.min(1, f * 5) * .4);
+      } else {
+        o.gelembung.position.set(-1.9, 3.7 + (tetap && !tenang.matches ? Math.abs(Math.sin(s * 3 + o.fase)) * .25 : 0), 0);
+        o.gelembung.material.opacity = 1; o.gelembung.scale.setScalar(1.3);
+      }
+    }
     o.tanda.position.set(0, 4.7 + (o.keadaan === 'boss' || o.keadaan === 'gagal' ? Math.abs(ayun(3, .35)) : 0), 0);
     o.tanda.rotation.y = s * 1.5 * g;
   }
