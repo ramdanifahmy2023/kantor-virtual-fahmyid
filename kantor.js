@@ -94,11 +94,12 @@ export function bangun({ wadah, label, pilih }) {
     hemi.intensity = m ? .9 : 1.75;
     sun.intensity = m ? .35 : 2;
     kacaGlow.forEach(g => g.visible = m);
-    jendelaKotaNyala.forEach(b => b.emissiveIntensity = m ? .9 : 0);
+    jendelaKotaNyala.forEach(([b, i]) => b.emissiveIntensity = m ? i : 0);
     tanahKota.color.set(m ? '#16263B' : '#2B3E55');
     bohlamMat.emissive.set(m ? '#FFD98C' : '#4A3A18'); bohlamMat.emissiveIntensity = m ? 1.5 : .25;
   }
   const dinding = [];
+  const ekstensi = []; // perpanjangan dinding sampai lantai di atasnya, tampil hanya di tampilan Gedung
   function cangkang(g, fi) {
     [[0, -1, 43, 17.3], [0, 1, 43, 17.3], [-1, 0, 35, 21.3], [1, 0, 35, 21.3]].forEach(([nx, nz, panjang, jarak], i) => {
       const d = new T.Group(); g.add(d);
@@ -109,6 +110,9 @@ export function bangun({ wadah, label, pilih }) {
         const glow = new T.Mesh(new T.PlaneGeometry(2.75, 1.3), kacaMalam); glow.position.set(x, 1.5, .25); glow.visible = false; kacaGlow.push(glow); d.add(glow);
         box(.1, 1.5, .06, '#ffffff', x, .75, .27, d); box(3.2, .1, .06, '#ffffff', x, 1.5, .27, d);
       }
+      const ek = [box(panjang, LT - 3.6, .4, '#E7E3DA', 0, 3.18, 0, d)];
+      for (const f of [-.34, -.12, .12, .34]) { const k = new T.Mesh(new T.PlaneGeometry(3, 1.8), langitMat); k.position.set(f * panjang, 3.18 + (LT - 3.6) / 2, .26); d.add(k); ek.push(k); }
+      ek.forEach(o => { o.visible = false; ekstensi.push(o); });
       dinding.push({ d, nx, nz, fi });
     });
   }
@@ -664,8 +668,13 @@ export function bangun({ wadah, label, pilih }) {
   function setLantai(n) {
     mode = n;
     tanggaGrup.visible = atapGrup.visible = n < 0;
-    if (n < 0) { lantai.forEach((g, i) => { g.visible = true; g.position.set(0, i * LT, 0); }); kontrol.target.set(0, LT, 0); cam.zoom = .62; }
-    else { lantai.forEach((g, i) => { g.visible = i === n; g.position.set(0, 0, 0); }); kontrol.target.set(0, 2, 0); if (cam.zoom < .9) cam.zoom = 1; }
+    if (n < 0) { lantai.forEach((g, i) => { g.visible = true; g.position.set(0, i * LT, 0); }); cam.zoom = 1.05; }
+    else { lantai.forEach((g, i) => { g.visible = i === n; g.position.set(0, 0, 0); }); if (cam.zoom < .9) cam.zoom = 1; }
+    ekstensi.forEach(o => { o.visible = n < 0; });
+    badan1.visible = n === 1; badan2.visible = n === 2;
+    kota.position.y = (n < 0 ? 0 : -n * LT) - .7;   // permukaan jalan = dasar gedung, jadi lantai atas tidak melayang
+    const ty = n < 0 ? LT : 2 - n * LT * .45;        // pusat pandang turun mengikuti badan gedung di bawah lantai
+    const dy = ty - kontrol.target.y; kontrol.target.set(0, ty, 0); cam.position.y += dy;
     cam.updateProjectionMatrix();
   }
 
@@ -703,7 +712,7 @@ export function bangun({ wadah, label, pilih }) {
         for (let j = 0; j < 2; j++) for (let k = 0; k < 2; k++) if (acak() < .7) c.fillRect(14 + k * 60, 16 + j * 60, 46, 40); });
       tekstur.repeat.set(ulang, tinggi); nyala.repeat.set(ulang, tinggi);
       const mat = new T.MeshStandardMaterial({ map: tekstur, emissiveMap: nyala, emissive: '#FFD98C', emissiveIntensity: 0, roughness: .75 });
-      jendelaKotaNyala.push(mat);
+      jendelaKotaNyala.push([mat, .55]);
       const bangunan = new T.Mesh(new T.BoxGeometry(w, h, d), mat); bangunan.position.set(x, h / 2, z); kota.add(bangunan);
       const atap = new T.Mesh(new T.BoxGeometry(w + .4, .5, d + .4), atapKota); atap.position.set(x, h + .25, z); kota.add(atap);
     }
@@ -715,6 +724,54 @@ export function bangun({ wadah, label, pilih }) {
     const pohon = [[.5, 1.6, .5, batang, 0], [2.2, 2, 2.2, daun, 1.6]];
     for (const [w, h, d, mat, y0] of pohon) { const m = new T.Mesh(new T.BoxGeometry(w, h, d), mat); m.position.set(x, y0 + h / 2, z); kota.add(m); }
   }
+
+  // ---- Pelataran dan badan gedung: lantai atas berdiri di atas badan gedung sampai jalan ----
+  const PX = 43, PZ = 35;
+  const kotakKota = (w, h, d, m, x, y, z) => { const o = new T.Mesh(new T.BoxGeometry(w, h, d), m); o.position.set(x, y + h / 2, z); kota.add(o); return o; };
+  const pohonKota = (x, z, sk = 1, y0 = 0) => { kotakKota(.5 * sk, 1.6 * sk, .5 * sk, batang, x, y0, z); kotakKota(2.2 * sk, 2 * sk, 2.2 * sk, daun, x, y0 + 1.6 * sk, z); };
+  const lampuMat = new T.MeshStandardMaterial({ color: '#FFE9B0', emissive: '#FFD98C', emissiveIntensity: 0, roughness: .5 });
+  jendelaKotaNyala.push([lampuMat, 2.2]);
+  box(PX + 14, .2, PZ + 14, '#B9C1CC', 0, -.05, 0, kota);
+  box(PX + 14.6, .12, PZ + 14.6, '#8D97A5', 0, -.05, 0, kota);
+  box(8, .02, 7, '#9AA4B1', 0, .15, PZ / 2 + 2.4, kota);
+  for (const [x, z] of [[-PX / 2 - 4, PZ / 2 + 4], [PX / 2 + 4, PZ / 2 + 4], [-PX / 2 - 4, -PZ / 2 - 4], [PX / 2 + 4, -PZ / 2 - 4], [0, PZ / 2 + 5.5], [-14, PZ / 2 + 5.5], [14, PZ / 2 + 5.5]]) {
+    silinder(.14, 5.4, '#20242B', x, .15, z, kota); pasang(new T.Mesh(new T.BoxGeometry(.9, .35, .9), lampuMat), x, 5.73, z, kota);
+  }
+  for (const x of [-18, -9, 9, 18]) { box(2.2, .7, 2.2, '#7A8594', x, .15, PZ / 2 + 3.2, kota); pohonKota(x, PZ / 2 + 3.2, .8, .85); }
+  for (let x = -4; x <= 4; x += 2) silinder(.18, .9, '#E5B423', x, .15, PZ / 2 + 6.2, kota);
+
+  function fasad(rx, lobi) {
+    const gambar = em => c => {
+      c.fillStyle = em ? '#000' : '#E7E3DA'; c.fillRect(0, 0, 128, 128);
+      if (!em) { c.fillStyle = '#D3CEC2'; c.fillRect(0, 0, 9, 128); c.fillRect(119, 0, 9, 128); }
+      const [x0, y0, x1, y1] = lobi ? [12, 14, 116, 112] : [18, 26, 110, 100];
+      if (em) { c.fillStyle = '#FFD98C'; c.fillRect(x0, y0, x1 - x0, y1 - y0); return; }
+      const gr = c.createLinearGradient(0, y0, 0, y1); gr.addColorStop(0, '#CFEAF8'); gr.addColorStop(1, '#6FA9D3'); c.fillStyle = gr; c.fillRect(x0, y0, x1 - x0, y1 - y0);
+      c.fillStyle = '#0F345B'; c.fillRect(x0 - 3, y0 - 3, x1 - x0 + 6, 3); c.fillRect(x0 - 3, y1, x1 - x0 + 6, 5); c.fillRect(x0 - 3, y0, 3, y1 - y0); c.fillRect(x1, y0, 3, y1 - y0);
+      c.fillStyle = '#ffffffcc'; const bagi = lobi ? 4 : 2; for (let k = 1; k < bagi; k++) c.fillRect(x0 + k * (x1 - x0) / bagi - 2, y0, 4, y1 - y0);
+      c.fillStyle = '#0F345B'; c.fillRect(0, 120, 128, 8); c.fillStyle = '#E5B423'; c.fillRect(0, 118, 128, 2);
+    };
+    const map = teksturKanvas(gambar(false)), em = teksturKanvas(gambar(true));
+    map.repeat.set(rx, 1); em.repeat.set(rx, 1);
+    const m = new T.MeshStandardMaterial({ map, emissiveMap: em, emissive: '#FFD98C', emissiveIntensity: 0, roughness: .6 });
+    jendelaKotaNyala.push([m, .65]); return m;
+  }
+  function badanGedung(n) {
+    const g = new T.Group(); g.visible = false; sc.add(g);
+    for (let f = 0; f < n; f++) {
+      const y = -.6 - (n - f) * LT, lobi = f === 0;
+      const b = new T.Mesh(new T.BoxGeometry(PX, LT, PZ), [fasad(8, lobi), fasad(8, lobi), bahan('#0F345B'), bahan('#222222'), fasad(10, lobi), fasad(10, lobi)]);
+      b.position.set(0, y + LT / 2, 0); g.add(b);
+      box(PX + .6, .5, PZ + .6, '#0F345B', 0, y + LT - .5, 0, g);
+    }
+    const dasar = -.6 - n * LT;
+    box(6.4, 4.6, .5, '#0F345B', 0, dasar, PZ / 2 + .05, g);
+    box(5.6, 4.2, .3, '#7FB7E0', 0, dasar, PZ / 2 + .3, g);
+    box(11, .45, 3.2, '#E5B423', 0, dasar + 5.1, PZ / 2 + 1.6, g);
+    for (const x of [-5, 5]) silinder(.16, 5.1, '#20242B', x, dasar, PZ / 2 + 2.9, g);
+    return g;
+  }
+  const badan1 = badanGedung(1), badan2 = badanGedung(2);
 
   function ukur() {
     const w = wadah.clientWidth, h = wadah.clientHeight, rasio = w / h;
@@ -775,6 +832,6 @@ export function bangun({ wadah, label, pilih }) {
     zoom(k) { cam.zoom = T.MathUtils.clamp(cam.zoom * k, kontrol.minZoom, kontrol.maxZoom); cam.updateProjectionMatrix(); },
     putar(a) { const d = cam.position.clone().sub(kontrol.target).applyAxisAngle(new T.Vector3(0, 1, 0), a); cam.position.copy(kontrol.target).add(d); },
     otomatis() { return kontrol.autoRotate = !kontrol.autoRotate && !tenang.matches; },
-    awal() { ikuti = false; dipilih = null; kontrol.autoRotate = false; cam.position.copy(AWAL); setLantai(mode); tulisLabel(); }
+    awal() { ikuti = false; dipilih = null; kontrol.autoRotate = false; cam.position.copy(AWAL); kontrol.target.set(0, 0, 0); setLantai(mode); tulisLabel(); }
   };
 }
