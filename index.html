@@ -44,8 +44,9 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 320px;min-height:0}
 .ruang:hover,.ruang:focus-visible{border-color:var(--emas)}
 .durasi{opacity:.85;font-weight:400}
 .sempit:not(.dekat) .ruang{display:none}
-.sempit:not(.dekat) .tag:is(.selesai,.jeda):not(:hover,:focus-visible,[aria-pressed=true]){font-size:0;width:24px;height:24px;padding:5px 0 0;background:none;box-shadow:none}
-.sempit:not(.dekat) .tag:is(.selesai,.jeda):not(:hover,:focus-visible,[aria-pressed=true]) .titik{margin:0 auto;display:block;width:10px;height:10px;box-shadow:0 0 0 2px #fff}
+/* Di layar sempit, bot santai/dijeda tetap jadi titik, juga saat denah dicubit: label muncul hanya saat disentuh/difokus. */
+.sempit .tag:is(.selesai,.jeda):not(:hover,:focus-visible,[aria-pressed=true]){font-size:0;width:24px;height:24px;padding:5px 0 0;background:none;box-shadow:none}
+.sempit .tag:is(.selesai,.jeda):not(:hover,:focus-visible,[aria-pressed=true]) .titik{margin:0 auto;display:block;width:10px;height:10px;box-shadow:0 0 0 2px #fff}
 #kendali{position:absolute;z-index:3;left:12px;right:12px;bottom:34px;display:flex;flex-wrap:wrap;gap:6px}
 #layar{position:absolute;z-index:4;top:10px;right:10px;display:flex;gap:6px}
 #tingkat{position:absolute;z-index:4;top:10px;left:10px;display:flex;gap:6px;flex-wrap:wrap;max-width:60%}
