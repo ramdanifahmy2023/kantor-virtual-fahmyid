@@ -49,13 +49,13 @@ export function bangun({ wadah, label, pilih }) {
   wadah.prepend(R.domElement);
   R.domElement.setAttribute('aria-hidden', 'true');
   const sc = new T.Scene(); sc.background = new T.Color('#081F38');
-  const cam = new T.OrthographicCamera(-1, 1, 1, -1, 1, 600);
+  const cam = new T.OrthographicCamera(-1, 1, 1, -1, -600, 900) // near negatif: tanah dan kota di belakang kamera ikut terlihat di bagian bawah;
   const AWAL = new T.Vector3(52, 38, 52); // elevasi lebih landai dari true-isometric (48,48,48) agar denah persegi panjang terbaca rapi, bukan diamond curam
   cam.position.copy(AWAL);
   const kontrol = new OrbitControls(cam, R.domElement);
   Object.assign(kontrol, { enableDamping: true, dampingFactor: .08, minZoom: .55, maxZoom: 7, minPolarAngle: .15, maxPolarAngle: 1.35, zoomToCursor: true, autoRotateSpeed: 1.2 });
 
-  sc.add(new T.HemisphereLight('#ffffff', '#6f7b8c', 1.75));
+  const hemi = new T.HemisphereLight('#ffffff', '#6f7b8c', 1.75); sc.add(hemi);
   const sun = new T.DirectionalLight('#ffeccc', 2);
   sun.position.set(26, 52, 20); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
   Object.assign(sun.shadow.camera, { left: -40, right: 40, top: 40, bottom: -40, near: .5, far: 220 });
@@ -77,10 +77,27 @@ export function bangun({ wadah, label, pilih }) {
 
   // ---- Tiga lantai ----
   const lantai = [0, 1, 2].map(() => { const g = new T.Group(); sc.add(g); return g; });
-  const jam = new Date().getHours();
-  const malam = jam < 6 || jam >= 18; // dipakai untuk lampu & jendela menyala otomatis waktu malam
-  const langit = new T.MeshBasicMaterial({ color: jam < 5 || jam >= 19 ? '#1B2F55' : jam >= 16 ? '#F2A65A' : '#A8D8F0' });
+  // Siang/malam mengikuti jam perangkat, dicek tiap menit (lihat terapkanWaktu).
+  const langitMat = new T.MeshBasicMaterial();
   const kacaMalam = new T.MeshBasicMaterial({ color: '#FFD98C', transparent: true, opacity: .55 });
+  const kacaGlow = [];         // lapisan cahaya jendela kantor, tampil saat malam
+  const jendelaKotaNyala = []; // material jendela kota, menyala saat malam
+  const tanahKota = new T.MeshStandardMaterial({ color: '#2B3E55', roughness: 1 });
+  let malam = null;
+  function terapkanWaktu() {
+    const jam = new Date().getHours();
+    langitMat.color.set(jam < 5 || jam >= 19 ? '#1B2F55' : jam >= 16 ? '#F2A65A' : '#A8D8F0');
+    const m = jam < 6 || jam >= 18;
+    if (m === malam) return;
+    malam = m;
+    sc.background.set(m ? '#050F1E' : '#0B2A4A');
+    hemi.intensity = m ? .9 : 1.75;
+    sun.intensity = m ? .35 : 2;
+    kacaGlow.forEach(g => g.visible = m);
+    jendelaKotaNyala.forEach(b => b.emissiveIntensity = m ? .9 : 0);
+    tanahKota.color.set(m ? '#16263B' : '#2B3E55');
+    bohlamMat.emissive.set(m ? '#FFD98C' : '#4A3A18'); bohlamMat.emissiveIntensity = m ? 1.5 : .25;
+  }
   const dinding = [];
   function cangkang(g, fi) {
     [[0, -1, 43, 17.3], [0, 1, 43, 17.3], [-1, 0, 35, 21.3], [1, 0, 35, 21.3]].forEach(([nx, nz, panjang, jarak], i) => {
@@ -88,8 +105,8 @@ export function bangun({ wadah, label, pilih }) {
       d.position.set(nx * jarak, 0, nz * jarak); d.rotation.y = menghadap(nx, nz);
       box(panjang, 2.9, .4, '#E7E3DA', 0, 0, 0, d); box(panjang, .28, .5, '#0F345B', 0, 2.9, 0, d);
       for (const x of [-panjang * .34, -panjang * .12, panjang * .12, panjang * .34]) {
-        const kaca = new T.Mesh(new T.PlaneGeometry(3, 1.5), langit); kaca.position.set(x, 1.5, .26); d.add(kaca);
-        if (malam) { const glow = new T.Mesh(new T.PlaneGeometry(2.75, 1.3), kacaMalam); glow.position.set(x, 1.5, .25); d.add(glow); }
+        const kaca = new T.Mesh(new T.PlaneGeometry(3, 1.5), langitMat); kaca.position.set(x, 1.5, .26); d.add(kaca);
+        const glow = new T.Mesh(new T.PlaneGeometry(2.75, 1.3), kacaMalam); glow.position.set(x, 1.5, .25); glow.visible = false; kacaGlow.push(glow); d.add(glow);
         box(.1, 1.5, .06, '#ffffff', x, .75, .27, d); box(3.2, .1, .06, '#ffffff', x, 1.5, .27, d);
       }
       dinding.push({ d, nx, nz, fi });
@@ -155,7 +172,7 @@ export function bangun({ wadah, label, pilih }) {
     [0, 1, 2, 3].forEach(i => { const a = i / 4 * Math.PI * 2; box(.04, .45, .04, '#3E8E4E', x + Math.cos(a) * .05, y + .5, z + Math.sin(a) * .05, g); });
     [['#E05C6E', 0, 0], ['#F2C14E', .07, .04], ['#E9E9E9', -.06, .05]].forEach(([c, dx, dz]) => silinder(.08, .07, c, x + dx, y + .9, z + dz, g));
   }
-  const bohlamMat = new T.MeshStandardMaterial({ color: '#FFE9B0', emissive: malam ? '#FFD98C' : '#4A3A18', emissiveIntensity: malam ? 1.5 : .25, roughness: .6 });
+  const bohlamMat = new T.MeshStandardMaterial({ color: '#FFE9B0', emissive: '#4A3A18', emissiveIntensity: .25, roughness: .6 });
   function lampuGantung(x, z, g, y = 3.1) {
     box(.04, .5, .04, '#20242B', x, y, z, g); silinder(.2, .16, '#20242B', x, y - .5, z, g);
     const geo = geos['s' + [.14, .03]] ||= new T.CylinderGeometry(.14, .14, .03, 24);
@@ -652,9 +669,56 @@ export function bangun({ wadah, label, pilih }) {
     cam.updateProjectionMatrix();
   }
 
+  // ---- Kota di sekeliling gedung: blok berpetak, bangunan berjendela, pohon. Tinggi naik ke belakang, rendah di depan. ----
+  const kota = new T.Group(); sc.add(kota);
+  const tanah = new T.Mesh(new T.PlaneGeometry(2400, 2400), tanahKota);
+  tanah.rotation.x = -Math.PI / 2; tanah.position.y = -.05; kota.add(tanah);
+  const BLOK = 22, JALAN = 6, PETAK = BLOK + JALAN;
+  const aspalKota = bahan('#33414F'), atapKota = bahan('#D8DEE6'), daun = bahan('#2E7D5B'), batang = bahan('#6B4E31');
+  const kuning = new T.MeshBasicMaterial({ color: '#E5B423' });
+  for (let i = -12; i <= 12; i++) {
+    const p = i * PETAK + PETAK / 2;
+    const jz = new T.Mesh(new T.PlaneGeometry(JALAN, 700), aspalKota); jz.rotation.x = -Math.PI / 2; jz.position.set(p, .01, 0); kota.add(jz);
+    const jx = new T.Mesh(new T.PlaneGeometry(700, JALAN), aspalKota); jx.rotation.x = -Math.PI / 2; jx.position.set(0, .01, p); kota.add(jx);
+  }
+  for (let i = -30; i <= 30; i++) { const s = new T.Mesh(new T.PlaneGeometry(.5, 2.4), kuning); s.rotation.x = -Math.PI / 2; s.position.set(i * 3.4, .02, 42); kota.add(s); }
+  let benih = 7; const acak = () => (benih = (benih * 16807) % 2147483647) / 2147483647; // acak tetap: tata letak selalu sama
+  const palet = [['#E7E3DA', '#A8D8F0'], ['#0F345B', '#7FB7E0'], ['#32618A', '#A8D8F0'], ['#5B6B7D', '#9CC8E6'], ['#129796', '#BDE8E6'], ['#D9CBB0', '#7FB7E0']];
+  const teksturKanvas = gambar => { const k = document.createElement('canvas'); k.width = k.height = 128; gambar(k.getContext('2d')); const t = new T.CanvasTexture(k); t.colorSpace = T.SRGBColorSpace; t.wrapS = t.wrapT = T.RepeatWrapping; return t; };
+  const diGedung = (x, z) => Math.abs(x) < 30 && Math.abs(z) < 25; // sisakan ruang untuk gedung
+  for (let bi = -6; bi <= 6; bi++) for (let bj = -6; bj <= 6; bj++) {
+    const cx = bi * PETAK, cz = bj * PETAK;
+    if (diGedung(cx, cz)) continue;
+    const depan = (cx + cz) / 2;
+    const jumlah = 1 + Math.floor(acak() * 3);
+    for (let n = 0; n < jumlah; n++) {
+      const x = cx + (acak() - .5) * (BLOK - 6), z = cz + (acak() - .5) * (BLOK - 6);
+      const w = 4 + acak() * 5, d = 4 + acak() * 5;
+      const h = Math.min(depan > 20 ? 2 + acak() * 2 : 4 + acak() * 14 + Math.max(0, -depan) * .25, 34);
+      const [warna, kaca] = palet[Math.floor(acak() * palet.length)];
+      const ulang = Math.max(1, Math.round(w / 3)), tinggi = Math.max(1, Math.round(h / 3));
+      const tekstur = teksturKanvas(c => { c.fillStyle = warna; c.fillRect(0, 0, 128, 128); c.fillStyle = kaca;
+        for (let j = 0; j < 2; j++) for (let k = 0; k < 2; k++) c.fillRect(14 + k * 60, 16 + j * 60, 46, 40); });
+      const nyala = teksturKanvas(c => { c.fillStyle = '#000'; c.fillRect(0, 0, 128, 128); c.fillStyle = '#FFD98C';
+        for (let j = 0; j < 2; j++) for (let k = 0; k < 2; k++) if (acak() < .7) c.fillRect(14 + k * 60, 16 + j * 60, 46, 40); });
+      tekstur.repeat.set(ulang, tinggi); nyala.repeat.set(ulang, tinggi);
+      const mat = new T.MeshStandardMaterial({ map: tekstur, emissiveMap: nyala, emissive: '#FFD98C', emissiveIntensity: 0, roughness: .75 });
+      jendelaKotaNyala.push(mat);
+      const bangunan = new T.Mesh(new T.BoxGeometry(w, h, d), mat); bangunan.position.set(x, h / 2, z); kota.add(bangunan);
+      const atap = new T.Mesh(new T.BoxGeometry(w + .4, .5, d + .4), atapKota); atap.position.set(x, h + .25, z); kota.add(atap);
+    }
+  }
+  const jarakJalan = v => { const s = (((v - PETAK / 2) % PETAK) + PETAK) % PETAK; return Math.min(s, PETAK - s); };
+  for (let i = 0; i < 90; i++) {
+    const x = (acak() - .5) * 150, z = (acak() - .5) * 150;
+    if (diGedung(x, z) || jarakJalan(x) < 4 || jarakJalan(z) < 4) continue;
+    const pohon = [[.5, 1.6, .5, batang, 0], [2.2, 2, 2.2, daun, 1.6]];
+    for (const [w, h, d, mat, y0] of pohon) { const m = new T.Mesh(new T.BoxGeometry(w, h, d), mat); m.position.set(x, y0 + h / 2, z); kota.add(m); }
+  }
+
   function ukur() {
     const w = wadah.clientWidth, h = wadah.clientHeight, rasio = w / h;
-    const lebar = Math.max(52, 38 * rasio);
+    const lebar = w < 800 ? 70 : 100; // kota di latar ikut terlihat; gedung tetap jadi pusat
     Object.assign(cam, { left: -lebar / 2, right: lebar / 2, top: lebar / rasio / 2, bottom: -lebar / rasio / 2 });
     cam.updateProjectionMatrix(); R.setSize(w, h);
     label.classList.toggle('sempit', w < 900);
@@ -662,6 +726,7 @@ export function bangun({ wadah, label, pilih }) {
   new ResizeObserver(ukur).observe(wadah); ukur();
   R.domElement.addEventListener('pointerdown', () => ikuti = false);
   R.setAnimationLoop(bingkai);
+  terapkanWaktu(); setInterval(terapkanWaktu, 60000);
   setLantai(2);
 
   return {
