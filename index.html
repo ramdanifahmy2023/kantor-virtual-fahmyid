@@ -61,7 +61,13 @@ ul{list-style:none;margin:0;padding:0}
 li button{display:flex;width:100%;min-height:44px;align-items:center;gap:8px;background:none;border:0;border-bottom:1px solid var(--garis);padding:6px 2px;font:inherit;color:inherit;text-align:left;cursor:pointer}
 li button:hover{background:#F1F5F9}
 li button .titik{flex:none;margin:0}
-li button span:last-child{margin-left:auto;font-size:13px;color:var(--k)}
+li button span:last-child{margin-left:auto;font-size:13px;color:var(--k);white-space:nowrap;font-variant-numeric:tabular-nums}
+.ringkas{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0;font-size:13px;color:#D5E0EC}
+.ringkas .chip{display:inline-flex;align-items:center;gap:7px;padding:3px 12px 3px 10px;border-radius:999px;background:#ffffff14;white-space:nowrap}
+.ringkas .chip i{width:8px;height:8px;border-radius:50%;background:var(--k)}
+.ringkas .chip b{font-size:16px;line-height:1;color:#fff;font-weight:700;font-variant-numeric:tabular-nums}
+.ringkas .chip.kerja{--k:#2EC4B6}.ringkas .chip.boss{--k:#E5B423}.ringkas .chip.gagal{--k:#F07167}.ringkas .chip.selesai{--k:#8FB3D9}
+.ringkas .chip.kosong{background:none;padding-left:2px;color:#9FB0C6}
 #detail p{margin:4px 0;overflow-wrap:anywhere}
 #detail .kecil,.kosong{color:var(--redup);font-size:13px;margin:4px 0}
 #detail .isi{white-space:pre-wrap;background:#F1F5F9;border-radius:12px;padding:10px 12px;max-height:260px;overflow:auto;font-size:13px}
@@ -84,7 +90,7 @@ body.bersih{height:100vh;grid-template-rows:1fr}
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 </head>
 <body>
-<header><h1><img src="/logo.png" alt="Logo PT FahmyID Digital Group"><span>Kantor FahmyID<small>PT FahmyID Digital Group</small></span></h1><p id="ringkas" role="status">Membaca Orca…</p><p>Malas tertindas, lamban tertinggal, berhenti mati.</p></header>
+<header><h1><img src="/logo.png" alt="Logo PT FahmyID Digital Group"><span>Kantor FahmyID<small>PT FahmyID Digital Group</small></span></h1><div id="ringkas" class="ringkas" role="status" aria-live="polite">Membaca Orca…</div><p>Malas tertindas, lamban tertinggal, berhenti mati.</p></header>
 <main>
   <section id="kantor" aria-label="Denah kantor">
     <div id="lapis"></div>
@@ -199,7 +205,13 @@ $('cariBot').oninput=renderSidebar;
 function tampil(){
   renderSidebar();
   const n=s=>bots.filter(b=>b.keadaan===s).length;
-  $('ringkas').textContent=bots.length?`${n('kerja')} bekerja, ${n('boss')} menunggu Boss, ${n('gagal')} gagal, ${n('selesai')} santai dari ${bots.length} bot`:'Belum ada bot di Orca.';
+  const sebut=[['kerja','bekerja'],['boss','menunggu Boss'],['gagal','gagal'],['selesai','santai']];
+  const r=$('ringkas');
+  if(bots.length){
+    r.setAttribute('aria-label',sebut.map(([k,t])=>`${n(k)} ${t}`).join(', ')+` dari ${bots.length} bot`);
+    r.replaceChildren(...sebut.map(([k,t])=>{const c=el('span',null,'chip '+k);c.append(el('i'),el('b',String(n(k))),el('span',t));return c}),
+      el('span',`dari ${bots.length} bot`,'chip kosong'));
+  }else{r.removeAttribute('aria-label');r.textContent='Belum ada bot di Orca.'}
   // Judul tab menampilkan jumlah yang perlu perhatian, supaya terlihat dari tab lain.
   const perhatian=n('boss')+n('gagal');
   document.title=(perhatian?`(${perhatian}) `:'')+'Kantor FahmyID';
