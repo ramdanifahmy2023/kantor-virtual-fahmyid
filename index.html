@@ -7,7 +7,8 @@
 <link rel="icon" href="/logo.png">
 <style>
 :root{--navy:#0F345B;--malam:#081F38;--emas:#E5B423;--teks:#10243A;--redup:#4A5B6E;--garis:#D8DFE7;
-  --kerja:#0B7A79;--selesai:#32618A;--boss:#9A6A00;--gagal:#B02E25;--jeda:#6B7480}
+  --kerja:#0B7A79;--selesai:#32618A;--boss:#9A6A00;--gagal:#B02E25;--jeda:#6B7480;
+  --muted:#F1F5F9;--radius:10px}
 *{box-sizing:border-box}
 body{margin:0;height:100vh;display:grid;grid-template-rows:auto 1fr;font:15px/1.5 system-ui,sans-serif;color:var(--teks);background:var(--malam)}
 ::selection{background:var(--emas);color:var(--malam)}
@@ -62,19 +63,31 @@ ul{list-style:none;margin:0;padding:0}
 li button{display:flex;width:100%;min-height:44px;align-items:center;gap:8px;background:none;border:0;border-bottom:1px solid var(--garis);padding:6px 2px;font:inherit;color:inherit;text-align:left;cursor:pointer}
 li button:hover{background:#F1F5F9}
 li button .titik{flex:none;margin:0}
-li button span:last-child{margin-left:auto;font-size:13px;color:var(--k);white-space:nowrap;font-variant-numeric:tabular-nums}
+li button span:last-child{margin-left:auto;white-space:nowrap}
+.lencana{display:inline-flex;align-items:center;padding:2px 8px;border-radius:6px;font-size:12px;font-weight:600;line-height:1.5;background:var(--kb);color:var(--kt)}
+.kerja{--kb:#DDF3F1;--kt:#08615F}.selesai{--kb:#E3ECF5;--kt:#27506F}.boss{--kb:#FBEFC8;--kt:#7A5400}.gagal{--kb:#FBE4E1;--kt:#8F2118}.jeda{--kb:#E8EBEF;--kt:#4F5864}
 .ringkas{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0;font-size:13px;color:#D5E0EC}
 .ringkas .chip{display:inline-flex;align-items:center;gap:7px;padding:3px 12px 3px 10px;border-radius:999px;background:#ffffff14;white-space:nowrap}
 .ringkas .chip i{width:8px;height:8px;border-radius:50%;background:var(--k)}
 .ringkas .chip b{font-size:16px;line-height:1;color:#fff;font-weight:700;font-variant-numeric:tabular-nums}
 .ringkas .chip.kerja{--k:#2EC4B6}.ringkas .chip.boss{--k:#E5B423}.ringkas .chip.gagal{--k:#F07167}.ringkas .chip.selesai{--k:#8FB3D9}
 .ringkas .chip.kosong{background:none;padding-left:2px;color:#9FB0C6}
+#detail{border:1px solid var(--garis);border-radius:12px;padding:12px 14px;background:#fff;margin-bottom:16px}
+#detail:has(.kosong){border-style:dashed;background:#F8FAFC}
 #detail p{margin:4px 0;overflow-wrap:anywhere}
+#detail>p:first-child:not(.kosong){display:flex;align-items:center;gap:8px;padding-bottom:8px;margin:0 0 6px;border-bottom:1px solid var(--garis)}
+#detail>p:first-child .lencana{margin-left:auto}
 #detail .kecil,.kosong{color:var(--redup);font-size:13px;margin:4px 0}
+p.kosong:not(#detail *){border:1px dashed var(--garis);border-radius:var(--radius);padding:10px 12px;background:#F8FAFC;line-height:1.45}
+.rangka{display:flex;flex-direction:column;gap:8px;margin:0 0 14px}
+.rangka[hidden]{display:none}
+.rangka i{display:block;height:44px;border-radius:8px;background:linear-gradient(90deg,#EEF2F6,#E2E8EF,#EEF2F6);background-size:200% 100%;animation:rangka 1.4s ease-in-out infinite}
+@keyframes rangka{to{background-position:-200% 0}}
+@media (prefers-reduced-motion:reduce){.rangka i{animation:none}}
 #detail .isi{white-space:pre-wrap;background:#F1F5F9;border-radius:12px;padding:10px 12px;max-height:260px;overflow:auto;font-size:13px}
 #galat{background:#FBE9E7;color:var(--gagal);border-radius:12px;padding:10px 12px;margin:0 0 12px}
 #kendali[hidden]{display:none}
-@media (max-width:800px){#kendali button{min-height:44px;padding:4px 9px;font-size:12px}#kendali{display:grid;grid-template-columns:repeat(3,1fr);top:100%;bottom:auto}#kendali:not([hidden])~#pesanKantor{display:none}body{height:auto}main{grid-template-columns:minmax(0,1fr)}#kantor{height:max(340px,46vh);overflow:visible;margin-bottom:108px}aside{overflow:visible;display:flex;flex-direction:column}#galat{order:-2}.grup-perlu{order:-1}.tag{font-size:11px;padding:0 6px}}
+@media (max-width:800px){#kendali button{min-height:44px;padding:4px 9px;font-size:12px}#kendali{display:grid;grid-template-columns:repeat(3,1fr);top:100%;bottom:auto}#kendali:not([hidden])~#pesanKantor{display:none}body{height:auto}main{grid-template-columns:minmax(0,1fr)}#kantor{height:max(380px,56vh);overflow:visible;margin-bottom:108px}aside{overflow:visible;display:flex;flex-direction:column}#galat{order:-4}#cariBot{order:-3}#memuat{order:-3}.grup-perlu{order:-2}.tag{font-size:11px;padding:0 6px}}
 /* Mode bersih: hanya denah. */
 body.bersih{height:100vh;grid-template-rows:1fr}
 .bersih header,.bersih aside,.bersih #kendali,.bersih #pesanKantor,.bersih #ringkasan{display:none}
@@ -123,6 +136,7 @@ body.bersih{height:100vh;grid-template-rows:1fr}
   <aside>
     <p id="galat" role="alert" hidden></p>
     <input type="search" id="cariBot" placeholder="Cari nama bot…" aria-label="Cari nama bot">
+    <div id="memuat" class="rangka" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
     <h2>Sedang bekerja</h2><ul id="aktif"></ul><p class="kosong" id="aktifKosong" hidden>Tidak ada yang sedang bekerja.</p>
     <h2 class="grup-perlu">Perlu Boss</h2><ul id="perlu" class="grup-perlu"></ul><p class="kosong grup-perlu" id="perluKosong" hidden>Tidak ada yang menunggu.</p>
     <h2>Detail bot</h2><div id="detail"><p class="kosong">Pilih bot di denah atau di daftar.</p></div>
@@ -148,14 +162,14 @@ let bots=[],pilih=null,kantor=null,tanda='',terakhir=null;
 function tombol(b){
   const li=el('li'),t=el('button',null,b.keadaan);
   t.type='button';t.dataset.id=b.id;
-  t.append(el('span',null,'titik'),el('span',b.nama),el('span',sebutan(b)));
+  t.append(el('span',null,'titik'),el('span',b.nama),el('span',sebutan(b),'lencana'));
   t.onclick=()=>buka(b.id);
   li.append(t);return li;
 }
 function detail(){
   const b=bots.find(x=>x.id===pilih),d=$('detail');
   if(!b)return;
-  const kepala=el('p',null,b.keadaan);kepala.append(el('span',null,'titik'),el('strong',b.nama),el('span',' · '+sebutan(b)));
+  const kepala=el('p',null,b.keadaan);kepala.append(el('span',null,'titik'),el('strong',b.nama),el('span',sebutan(b),'lencana'));
   d.replaceChildren(kepala);
   if(b.catatan)d.append(el('p','Kendala: '+b.catatan));
   if(b.keadaan==='boss')d.append(el('p','Bot bertanya atau menunggu izin.','kecil'));
@@ -176,10 +190,10 @@ function renderSidebar(){
   const aktif=bots.filter(b=>b.keadaan==='kerja'&&cocok(b));
   $('aktif').replaceChildren(...aktif.map(tombol));
   $('aktifKosong').hidden=aktif.length>0;
-  $('aktifKosong').textContent=q?'Tidak ada hasil pencarian.':'Tidak ada yang sedang bekerja.';
+  $('aktifKosong').textContent=q?'Tidak ada bot dengan nama itu yang sedang bekerja.':'Semua bot sedang santai atau menunggu jadwal. Bot yang mulai bekerja muncul di sini.';
   $('perlu').replaceChildren(...perlu.map(tombol));
   $('perluKosong').hidden=perlu.length>0;
-  $('perluKosong').textContent=q?'Tidak ada hasil pencarian.':'Tidak ada yang menunggu.';
+  $('perluKosong').textContent=q?'Tidak ada bot dengan nama itu yang perlu Boss.':'Tidak ada yang menunggu Boss. Bot yang bertanya, minta izin, atau gagal muncul di sini.';
   $('semua').replaceChildren(...Object.entries(TIM).flatMap(([k,nama])=>{
     const u=el('ul');u.append(...bots.filter(b=>b.tim===k&&cocok(b)).map(tombol));
     return[el('h2',nama),u];
@@ -204,6 +218,7 @@ function ringkasan(){
 $('tutupRingkasan').onclick=()=>{ringkasTutup=$('ringkasan').dataset.kunci||'';$('ringkasan').hidden=true;};
 $('cariBot').oninput=renderSidebar;
 function tampil(){
+  $('memuat').hidden=true;
   renderSidebar();
   const n=s=>bots.filter(b=>b.keadaan===s).length;
   const sebut=[['kerja','bekerja'],['boss','menunggu Boss'],['gagal','gagal'],['selesai','santai']];
@@ -227,6 +242,7 @@ async function muat(){
     const baru=JSON.stringify(bots);
     if(baru!==tanda){tanda=baru;tampil()}
   }catch(e){
+    $('memuat').hidden=true;
     $('galat').hidden=false;
     $('galat').textContent=`${e.message||'Server tidak menjawab.'} Data terakhir: ${waktu(terakhir)}. Mencoba lagi otomatis.`;labelBersih();
   }
