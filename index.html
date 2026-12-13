@@ -264,7 +264,7 @@ async function muatKuota(){
     if(!d.model.length){isi.replaceChildren(el('p','Orca belum mencatat kuota. Angka muncul setelah Orca membaca pemakaian model.','kosong'));$('kuotaSub').textContent='';return}
     $('kuotaSub').textContent=(lama?'Data lama, mungkin sudah berubah. ':'')+'Dibaca Orca '+umur(d.diperbarui)+'.';
     const baris=(judul,b)=>b&&el('div',`${judul}: ${b.sisa}%${b.reset?', '+selisih(b.reset):''}`,'rs');
-    isi.replaceChildren(...d.model.map(m=>{
+    isi.replaceChildren(...d.model.slice().sort((x,y)=>x.sisa-y.sisa).map(m=>{ // yang paling menipis tampil dulu
       const s=m.sisa<15?'bahaya':m.sisa<40?'warn':'ok',t={ok:'Aman',warn:'Menipis',bahaya:'Hampir habis'}[s];
       const c=el('div',null,'sel-kuota '+s),w=el('div',null,'cincin');w.setAttribute('role','img');w.setAttribute('aria-label',`${m.nama}, sisa ${m.sisa} persen, ${t}`);
       const b=el('b',String(m.sisa));b.append(el('small','%'));w.append(cincin(m.sisa),b);
