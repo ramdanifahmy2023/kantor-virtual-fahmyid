@@ -126,6 +126,30 @@ def ambil():
 
 kunci_cache = threading.Lock()
 cache = {"pada": 0, "isi": None}
+_segar = threading.Lock()
+
+
+def segarkan_state(tunggu=False):
+    """Ambil data Orca sekali; aman dipanggil paralel (hanya satu fetch jalan)."""
+    dapat = _segar.acquire(blocking=tunggu)
+    if not dapat:
+        return
+    try:
+        # Sudah diisi request lain yang selesai saat kita menunggu kunci.
+        with kunci_cache:
+            if cache["isi"] is not None and time.time() - cache["pada"] <= 4:
+                return
+        try:
+            isi = ambil()
+        except Exception as e:
+            print("gagal membaca Orca:", e, file=sys.stderr)
+            with kunci_cache:
+                cache["pada"] = time.time()
+            return
+        with kunci_cache:
+            cache.update(isi=isi, pada=time.time())
+    finally:
+        _segar.release()
 
 
 # Path "/kantor.js" dihindari: Cloudflare Tunnel (zona fahra.my.id) memblokir semua path berekstensi
@@ -211,16 +235,25 @@ class Halaman(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"  # perlu Content-Length yang benar supaya proxy (Cloudflare Tunnel) bisa membaca body
 
     def kirim(self, kode, jenis, isi):
-        self.send_response(kode)
-        self.send_header("Content-Type", jenis if jenis.startswith("image/") else jenis + "; charset=utf-8")
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Length", str(len(isi)))
-        self.send_header("Connection", "close")  # tutup tiap koneksi: hindari proxy memakai ulang koneksi yang bermasalah
-        self.close_connection = True
-        self.end_headers()
-        self.wfile.write(isi)
+        try:
+            self.send_response(kode)
+            self.send_header("Content-Type", jenis if jenis.startswith("image/") else jenis + "; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(isi)))
+            self.send_header("Connection", "close")  # tutup tiap koneksi: hindari proxy memakai ulang koneksi yang bermasalah
+            self.close_connection = True
+            self.end_headers()
+            self.wfile.write(isi)
+        except (BrokenPipeError, ConnectionResetError):
+            self.close_connection = True
 
-    HOST_DIIZINKAN = (f"127.0.0.1:{PORT}", f"localhost:{PORT}", "virtual.fahra.my.id")
+    HOST_DIIZINKAN = (f"127.0.0.1:{PORT}", f"localhost:{PORT}", HOST_PUBLIK)
+
+    def host(self):
+        """Host dinormalisasi: huruf kecil, tanpa titik trailing, tanpa :port untuk hostname publik."""
+        h = (self.headers.get("Host") or "").strip().lower().rstrip(".")
+        nama, _, _port = h.partition(":")
+        return HOST_PUBLIK if nama == HOST_PUBLIK else h
 
     def sudah_masuk(self):
         for bagian in self.headers.get("Cookie", "").split(";"):
@@ -230,7 +263,7 @@ class Halaman(BaseHTTPRequestHandler):
         return False
 
     def do_POST(self):
-        if self.headers.get("Host") != HOST_PUBLIK or self.path != "/masuk":
+        if self.host() != HOST_PUBLIK or self.path != "/masuk":
             return self.kirim(404, "text/plain", b"tidak ada")
         panjang = self.headers.get("Content-Length", "0")
         form = urllib.parse.parse_qs(self.rfile.read(int(panjang) if panjang.isdigit() and int(panjang) < 1024 else 0).decode("utf-8", "replace"))
@@ -241,7 +274,7 @@ class Halaman(BaseHTTPRequestHandler):
             return self.kirim(401, "text/html", halaman_masuk("PIN salah."))
         self.send_response(303)
         self.send_header("Location", "/")
-        self.send_header("Set-Cookie", f"kv_sesi={TOKEN_SESI}; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Strict")
+        self.send_header("Set-Cookie", f"kv_sesi={TOKEN_SESI}; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax")
         self.send_header("Content-Length", "0")
         self.send_header("Connection", "close")
         self.close_connection = True
@@ -250,10 +283,11 @@ class Halaman(BaseHTTPRequestHandler):
     def do_GET(self):
         # Tolak Host asing supaya situs lain tidak bisa membaca pesan bot lewat DNS rebinding.
         # virtual.fahra.my.id diizinkan: hostname tunnel Cloudflare resmi untuk dashboard ini.
-        if self.headers.get("Host") not in self.HOST_DIIZINKAN:
+        host = self.host()
+        if host not in self.HOST_DIIZINKAN:
             return self.kirim(403, "text/plain", b"ditolak")
         # Akses dari internet (lewat tunnel) wajib PIN. Akses dari Mac ini (127.0.0.1) tetap bebas.
-        if self.headers.get("Host") == HOST_PUBLIK and not self.sudah_masuk():
+        if host == HOST_PUBLIK and not self.sudah_masuk():
             if self.path == "/":
                 return self.kirim(200, "text/html", halaman_masuk())
             return self.kirim(401, "text/plain", b"masuk dulu")
@@ -264,18 +298,21 @@ class Halaman(BaseHTTPRequestHandler):
             return self.kirim(200, "application/json", json.dumps(baca_kuota()).encode())
         if self.path != "/api/state":
             return self.kirim(404, "text/plain", b"tidak ada")
+        # Balas cache segera; segarkan di latar supaya HP/tunnel tidak timeout saat Orca lambat.
+        with kunci_cache:
+            isi = cache["isi"]
+            basi = time.time() - cache["pada"] > 4
+        if isi is not None and basi:
+            threading.Thread(target=segarkan_state, daemon=True).start()
+            return self.kirim(200, "application/json", json.dumps(isi).encode())
+        if isi is not None:
+            return self.kirim(200, "application/json", json.dumps(isi).encode())
         try:
+            segarkan_state(tunggu=True)
             with kunci_cache:
-                if time.time() - cache["pada"] > 4:
-                    try:
-                        cache.update(isi=ambil())
-                    except Exception as e:
-                        # Orca sedang lambat: pakai data terakhir yang berhasil, dan coba lagi setelah 4 detik.
-                        print("gagal membaca Orca:", e, file=sys.stderr)
-                        if cache["isi"] is None:
-                            raise
-                    cache["pada"] = time.time()
                 isi = cache["isi"]
+            if isi is None:
+                raise RuntimeError("kosong")
             self.kirim(200, "application/json", json.dumps(isi).encode())
         except Exception:
             self.kirim(503, "application/json", json.dumps({"galat": "Orca tidak terbaca. Pastikan Orca terbuka."}).encode())
@@ -330,6 +367,15 @@ def uji():
     assert [cek_pin("salah-pin") for _ in range(GAGAL_MAKS)] == [False] * GAGAL_MAKS
     assert cek_pin(akses["pin"]) is None  # terkunci walau PIN benar
     gagal_masuk.clear()
+    # Host publik tetap dikenali walau ada :port, huruf besar, atau titik trailing.
+    class _H:
+        def __init__(self, h): self.headers = {"Host": h}
+        host = Halaman.host
+    assert _H("virtual.fahra.my.id").host() == HOST_PUBLIK
+    assert _H("virtual.fahra.my.id:443").host() == HOST_PUBLIK
+    assert _H("VIRTUAL.FAHRA.MY.ID").host() == HOST_PUBLIK
+    assert _H("virtual.fahra.my.id.").host() == HOST_PUBLIK
+    assert _H("127.0.0.1:8765").host() == "127.0.0.1:8765"
     print("uji lulus")
 
 
