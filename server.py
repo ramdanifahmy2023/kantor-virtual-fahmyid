@@ -15,6 +15,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 PORT = 8765
+OPENCLAW = Path.home() / ".openclaw" / "bin" / "openclaw"
+SAFIRA_ID = "openclaw-safira"
 HARI = 86400_000
 KONTEN = ("Aldi", "Azra", "Wahyu", "Repliz", "omen")
 HOST_PUBLIK = "virtual.fahra.my.id"  # lewat Cloudflare Tunnel: wajib PIN
@@ -114,14 +116,89 @@ def orca(*perintah, kunci):
     return data["result"][kunci]
 
 
+def baca_openclaw(sekarang):
+    """Satu kartu Safira dari OpenClaw di Mac (bukan bot Orca). Gagal CLI = gateway mati."""
+    if not OPENCLAW.exists():
+        return {
+            "id": SAFIRA_ID, "nama": "Safira", "tim": "sistem", "keadaan": "gagal",
+            "catatan": "OpenClaw CLI tidak ada.", "tugas": "OpenClaw", "pesan": "",
+            "diperbarui": sekarang, "berikut": None,
+        }
+    try:
+        sesi = subprocess.run(
+            [str(OPENCLAW), "sessions", "--json", "--active", "120", "--all-agents"],
+            capture_output=True, text=True, timeout=5, check=False)
+        pending = subprocess.run(
+            [str(OPENCLAW), "approvals", "pending", "--json"],
+            capture_output=True, text=True, timeout=5, check=False)
+    except (OSError, subprocess.SubprocessError) as e:
+        return {
+            "id": SAFIRA_ID, "nama": "Safira", "tim": "sistem", "keadaan": "gagal",
+            "catatan": f"OpenClaw tidak terbaca: {e}", "tugas": "OpenClaw", "pesan": "",
+            "diperbarui": sekarang, "berikut": None,
+        }
+    if sesi.returncode != 0:
+        return {
+            "id": SAFIRA_ID, "nama": "Safira", "tim": "sistem", "keadaan": "gagal",
+            "catatan": "Gateway OpenClaw mati atau tidak menjawab.", "tugas": "OpenClaw",
+            "pesan": (sesi.stderr or sesi.stdout or "")[-400:], "diperbarui": sekarang, "berikut": None,
+        }
+    try:
+        data = json.loads(sesi.stdout or "{}")
+    except ValueError:
+        data = {}
+    sessions = data.get("sessions") or []
+    try:
+        appr = json.loads(pending.stdout or "{}") if pending.returncode == 0 else {}
+    except ValueError:
+        appr = {}
+    nunggu = appr.get("approvals") or appr.get("pending") or []
+    if isinstance(nunggu, dict):
+        nunggu = nunggu.get("items") or nunggu.get("approvals") or []
+    kerja_status = {"running", "working", "active", "in_progress", "streaming", "busy"}
+    gagal_status = {"failed", "timeout", "error", "crashed"}
+    terbaru = max(sessions, key=lambda s: s.get("updatedAt") or 0, default={})
+    pesan = ""
+    if terbaru:
+        kunci = (terbaru.get("key") or "").split(":")[-1]
+        pesan = f"{terbaru.get('status') or 'idle'} · {kunci}"[:200]
+    if any((s.get("status") or "") in kerja_status for s in sessions):
+        keadaan, catatan = "kerja", ""
+    elif nunggu:
+        keadaan, catatan = "boss", f"{len(nunggu)} persetujuan menunggu."
+    elif any((s.get("status") or "") in gagal_status and (s.get("ageMs") or 0) < HARI for s in sessions):
+        buruk = next(s for s in sessions if (s.get("status") or "") in gagal_status)
+        keadaan, catatan = "gagal", f"Sesi {buruk.get('status')}."
+    elif any(s.get("abortedLastRun") and (s.get("ageMs") or 0) < HARI for s in sessions):
+        keadaan, catatan = "gagal", "Sesi terakhir dibatalkan."
+    else:
+        keadaan, catatan = "selesai", ""
+    return {
+        "id": SAFIRA_ID, "nama": "Safira", "tim": "sistem", "keadaan": keadaan, "catatan": catatan,
+        "tugas": "OpenClaw · Safira", "pesan": pesan,
+        "diperbarui": terbaru.get("updatedAt") or sekarang, "berikut": None,
+    }
+
+
 def ambil():
-    with ThreadPoolExecutor(4) as p:
+    sekarang = int(time.time() * 1000)
+    with ThreadPoolExecutor(5) as p:
         tugas = [p.submit(orca, *c, kunci=k) for c, k in (
             (("bot", "list"), "bots"), (("agent", "list"), "agents"),
             (("automations", "list"), "automations"), (("automations", "runs", "--limit", "100"), "runs"))]
+        oc = p.submit(baca_openclaw, sekarang)
         bots, agents, automations, runs = [t.result() for t in tugas]
-    sekarang = int(time.time() * 1000)
-    return {"pada": sekarang, "bots": rangkum(bots, agents, automations, runs, sekarang)}
+        hasil = rangkum(bots, agents, automations, runs, sekarang)
+        try:
+            hasil.append(oc.result())
+        except Exception as e:
+            print("gagal membaca OpenClaw:", e, file=sys.stderr)
+            hasil.append({
+                "id": SAFIRA_ID, "nama": "Safira", "tim": "sistem", "keadaan": "gagal",
+                "catatan": "OpenClaw tidak terbaca.", "tugas": "OpenClaw", "pesan": "",
+                "diperbarui": sekarang, "berikut": None,
+            })
+    return {"pada": sekarang, "bots": hasil}
 
 
 kunci_cache = threading.Lock()
@@ -387,6 +464,8 @@ def uji():
     assert _P("/").jalur() == "/"
     assert _P("/?x=1").jalur() == "/"
     assert _P("/api/state?x=1").jalur() == "/api/state"
+    assert SAFIRA_ID == "openclaw-safira"
+    assert OPENCLAW.name == "openclaw"
     print("uji lulus")
 
 
