@@ -255,6 +255,10 @@ class Halaman(BaseHTTPRequestHandler):
         nama, _, _port = h.partition(":")
         return HOST_PUBLIK if nama == HOST_PUBLIK else h
 
+    def jalur(self):
+        """Path tanpa query string (?x=1 tidak boleh mengacaukan / dan /masuk)."""
+        return urllib.parse.urlparse(self.path).path or "/"
+
     def sudah_masuk(self):
         for bagian in self.headers.get("Cookie", "").split(";"):
             nama, _, nilai = bagian.strip().partition("=")
@@ -263,7 +267,7 @@ class Halaman(BaseHTTPRequestHandler):
         return False
 
     def do_POST(self):
-        if self.host() != HOST_PUBLIK or self.path != "/masuk":
+        if self.host() != HOST_PUBLIK or self.jalur() != "/masuk":
             return self.kirim(404, "text/plain", b"tidak ada")
         panjang = self.headers.get("Content-Length", "0")
         form = urllib.parse.parse_qs(self.rfile.read(int(panjang) if panjang.isdigit() and int(panjang) < 1024 else 0).decode("utf-8", "replace"))
@@ -287,16 +291,17 @@ class Halaman(BaseHTTPRequestHandler):
         if host not in self.HOST_DIIZINKAN:
             return self.kirim(403, "text/plain", b"ditolak")
         # Akses dari internet (lewat tunnel) wajib PIN. Akses dari Mac ini (127.0.0.1) tetap bebas.
+        jalur = self.jalur()
         if host == HOST_PUBLIK and not self.sudah_masuk():
-            if self.path == "/":
+            if jalur == "/":
                 return self.kirim(200, "text/html", halaman_masuk())
             return self.kirim(401, "text/plain", b"masuk dulu")
-        if self.path in STATIS:
-            berkas, jenis = STATIS[self.path]
+        if jalur in STATIS:
+            berkas, jenis = STATIS[jalur]
             return self.kirim(200, jenis, (Path(__file__).parent / berkas).read_bytes())
-        if self.path == "/api/kuota":
+        if jalur == "/api/kuota":
             return self.kirim(200, "application/json", json.dumps(baca_kuota()).encode())
-        if self.path != "/api/state":
+        if jalur != "/api/state":
             return self.kirim(404, "text/plain", b"tidak ada")
         # Balas cache segera; segarkan di latar supaya HP/tunnel tidak timeout saat Orca lambat.
         with kunci_cache:
@@ -376,6 +381,12 @@ def uji():
     assert _H("VIRTUAL.FAHRA.MY.ID").host() == HOST_PUBLIK
     assert _H("virtual.fahra.my.id.").host() == HOST_PUBLIK
     assert _H("127.0.0.1:8765").host() == "127.0.0.1:8765"
+    class _P:
+        def __init__(self, path): self.path = path
+        jalur = Halaman.jalur
+    assert _P("/").jalur() == "/"
+    assert _P("/?x=1").jalur() == "/"
+    assert _P("/api/state?x=1").jalur() == "/api/state"
     print("uji lulus")
 
 
