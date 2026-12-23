@@ -646,6 +646,7 @@ function gambarAbsen(){
   kantor?.susunKaryawan(staf,rehat);
   const usang=!absensi||absensi.usang;
   const pesan=!absensi?'Absensi belum tersedia. Mencoba lagi otomatis.':
+    absensi.tidakLengkap?'Absensi tidak lengkap. '+(staf.length?'Menampilkan data terakhir.':'Mencoba lagi otomatis.'):
     usang?'Absensi usang. Menampilkan data terakhir.':
     absensi.libur?'Libur · Tidak ada absensi hari ini.':
     rehat?'Istirahat hingga 12.30 WIB':'';
@@ -682,8 +683,9 @@ function daftarAbsen(data){
 async function muatAbsen(){
   try{
     const r=await fetch('/api/karyawan',{signal:AbortSignal.timeout(20000)});
-    if(!r.ok)throw Error();
     const data=await r.json();
+    if(r.status===503&&data?.tidakLengkap)data.karyawan=absensi?.karyawan||[];
+    else if(!r.ok)throw Error();
     if(JSON.stringify(data.karyawan)!==JSON.stringify(absensi?.karyawan))daftarAbsen(data.karyawan);
     absensi=data;
   }catch{if(absensi)absensi.usang=true}

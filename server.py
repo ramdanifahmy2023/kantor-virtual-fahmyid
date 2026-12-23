@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Kantor FahmyID: pantau bot Orca. Jalankan: python3 server.py  |  uji: python3 server.py --uji"""
 import hashlib
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 import hmac
 import json
@@ -11,8 +12,8 @@ import sys
 import threading
 import time
 import urllib.parse
-import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from http.client import HTTPSConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -330,31 +331,44 @@ def baca_kuota():
 
 TRACSH_ENV = Path.home() / ".orca/bots/fahra/secrets/tracsh-mcp.env"
 WIB = timezone(timedelta(hours=7))
+MAKS_HALAMAN = 50
+
+
+class DataTidakLengkap(ValueError):
+    pass
+
+
+def halaman_tracsh(koneksi, token, arg):
+    rpc = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+           "params": {"name": "list", "arguments": arg}}
+    koneksi.request("POST", "/mcp/index.php", json.dumps(rpc).encode(),
+                    {"Content-Type": "application/json", "Authorization": "Bearer " + token})
+    with koneksi.getresponse() as resp:
+        if resp.status != 200:
+            raise ValueError("Tracsh tidak tersedia")
+        hasil = json.load(resp)["result"]
+    if hasil.get("isError"):
+        raise ValueError("Tracsh menolak permintaan")
+    halaman = json.loads(hasil["content"][0]["text"])
+    if not isinstance(halaman["rows"], list):
+        raise ValueError("Format Tracsh berubah")
+    return halaman
 
 
 def daftar_tracsh(token, resource):
     offset = 0
-    for _ in range(50):
-        arg = {"resource": resource, "limit": 100, "offset": offset}
-        rpc = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-               "params": {"name": "list", "arguments": arg}}
-        req = urllib.request.Request("https://tracsh.com/mcp/index.php", json.dumps(rpc).encode(),
-                                     {"Content-Type": "application/json", "Authorization": "Bearer " + token})
-        with urllib.request.urlopen(req, timeout=5) as resp:
-            hasil = json.load(resp)["result"]
-        if hasil.get("isError"):
-            raise ValueError("Tracsh menolak permintaan")
-        halaman = json.loads(hasil["content"][0]["text"])
-        if not isinstance(halaman["rows"], list):
-            raise ValueError("Format Tracsh berubah")
-        yield from halaman["rows"]
-        lanjut = halaman["next_offset"]
-        if lanjut is None:
-            return
-        if type(lanjut) is not int or lanjut <= offset:
-            break
-        offset = lanjut
-    raise ValueError("Halaman Tracsh tidak lengkap")
+    with closing(HTTPSConnection("tracsh.com", timeout=5)) as koneksi:
+        for _ in range(MAKS_HALAMAN):
+            arg = {"resource": resource, "limit": 100, "offset": offset}
+            halaman = halaman_tracsh(koneksi, token, arg)
+            yield from halaman["rows"]
+            lanjut = halaman["next_offset"]
+            if lanjut is None:
+                return
+            if type(lanjut) is not int or lanjut <= offset:
+                break
+            offset = lanjut
+    raise DataTidakLengkap("Halaman Tracsh tidak lengkap")
 
 
 def ambil_karyawan(sekarang):
@@ -362,12 +376,13 @@ def ambil_karyawan(sekarang):
                  if baris.startswith("TRACSH_MCP_TOKEN="))
     hari = sekarang.date()
     catatan = {}
+    # Tracsh bisa menyisipkan baris lama sebelum maupun di antara absensi hari ini.
     for p in daftar_tracsh(token, "presences"):
-        tanggal = datetime.fromisoformat(p["created"]).date()
-        if tanggal < hari:  # list diurutkan dari catatan terbaru
-            break
-        if tanggal == hari:
-            catatan.setdefault(str(p["accountId"]), p)
+        if datetime.fromisoformat(p["created"]).date() != hari:
+            continue
+        akun = str(p["accountId"])
+        if akun not in catatan or p["created"] > catatan[akun]["created"]:
+            catatan[akun] = p
     if not catatan:
         return {"libur": True, "karyawan": []}
 
@@ -407,6 +422,9 @@ def baca_karyawan():
         if time.monotonic() >= cek_berikut:
             try:
                 cache_karyawan = {**ambil_karyawan(datetime.now(WIB)), "usang": False}
+            except DataTidakLengkap:
+                cache_karyawan = {"tidakLengkap": True, "usang": True, "libur": False,
+                                  "karyawan": cache_karyawan["karyawan"] if cache_karyawan else []}
             except Exception:
                 # Pesan galat pemasok bisa memuat data pribadi.
                 if cache_karyawan:
@@ -489,7 +507,8 @@ class Halaman(BaseHTTPRequestHandler):
             return self.kirim(200, jenis, (Path(__file__).parent / berkas).read_bytes())
         if jalur == "/api/karyawan":
             isi = baca_karyawan()
-            return self.kirim(200 if isi else 503, "application/json", json.dumps(isi).encode())
+            tersedia = isi and (isi["libur"] or isi["karyawan"])
+            return self.kirim(200 if tersedia else 503, "application/json", json.dumps(isi).encode())
         if jalur == "/api/kuota":
             return self.kirim(200, "application/json", json.dumps(baca_kuota()).encode())
         if jalur == "/api/events":
