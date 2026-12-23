@@ -1,4 +1,5 @@
-// Lantai 1 parkir, lantai 2 musola & dapur, lantai 3 bot, lantai 4 karyawan.
+// Gedung 3 lantai: data bot menentukan posisi karyawan. Aktivitas santai hanya animasi.
+// Lantai 1 parkir, lantai 2 musola & dapur, lantai 3 kantor.
 import * as T from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -44,7 +45,7 @@ function solatSekarang() {
   return jadwal.find(([, t]) => m >= t && m < t + DURASI_SOLAT)?.[0] || null;
 }
 
-export function bangun({ wadah, label, pilih, pilihKaryawan, onLantai, onLepas }) {
+export function bangun({ wadah, label, pilih, onLantai, onLepas }) {
   const tenang = matchMedia('(prefers-reduced-motion: reduce)');
   const R = new T.WebGLRenderer({ antialias: true });
   R.setPixelRatio(Math.min(devicePixelRatio, 1.75));
@@ -78,7 +79,8 @@ export function bangun({ wadah, label, pilih, pilihKaryawan, onLantai, onLepas }
   };
 
 
-  const lantai = [0, 1, 2, 3].map(() => { const g = new T.Group(); sc.add(g); return g; });
+  // ---- Tiga lantai ----
+  const lantai = [0, 1, 2].map(() => { const g = new T.Group(); sc.add(g); return g; });
   // Siang/malam mengikuti jam perangkat, dicek tiap menit (lihat terapkanWaktu).
   const langitMat = new T.MeshBasicMaterial();
   const kacaMalam = new T.MeshBasicMaterial({ color: '#FFD98C', transparent: true, opacity: .55 });
@@ -108,11 +110,6 @@ export function bangun({ wadah, label, pilih, pilihKaryawan, onLantai, onLepas }
     [[0, -1, 43, 17.3], [0, 1, 43, 17.3], [-1, 0, 35, 21.3], [1, 0, 35, 21.3]].forEach(([nx, nz, panjang, jarak], i) => {
       const d = new T.Group(); g.add(d);
       d.position.set(nx * jarak, 0, nz * jarak); d.rotation.y = menghadap(nx, nz);
-      if (fi === 0 && nz === 1) {
-        for (const x of [-13.75, 13.75]) box(15.5, 3.18, .4, '#E7E3DA', x, 0, 0, d);
-        dinding.push({ d, nx, nz, fi });
-        return;
-      }
       box(panjang, 2.9, .4, '#E7E3DA', 0, 0, 0, d); box(panjang, .28, .5, '#0F345B', 0, 2.9, 0, d);
       for (const x of [-panjang * .34, -panjang * .12, panjang * .12, panjang * .34]) {
         const kaca = new T.Mesh(new T.PlaneGeometry(3, 1.5), langitMat); kaca.position.set(x, 1.5, .26); d.add(kaca);
@@ -202,7 +199,7 @@ export function bangun({ wadah, label, pilih, pilihKaryawan, onLantai, onLepas }
   const EMOJI_KERJA = ['💻', '⚙️', '💡', '📝'], EMOJI_TETAP = { boss: '❓', gagal: '⚠️' };
 
   // ---- Detail atap (AC, tandon, tiang bendera; tampil hanya di tampilan Gedung) ----
-  const atapGrup = new T.Group(); sc.add(atapGrup); atapGrup.position.y = 3 * LT;
+  const atapGrup = new T.Group(); sc.add(atapGrup); atapGrup.position.y = 2 * LT;
   function acUnit(x, z, g) {
     box(1.1, .5, .7, '#D8DCE1', x, 3.3, z, g); box(.9, .04, .5, '#AEB4BC', x, 3.8, z, g);
     [-.3, 0, .3].forEach(dz => box(.75, .03, .04, '#6B7280', x, 3.62, z + dz, g));
@@ -230,12 +227,11 @@ export function bangun({ wadah, label, pilih, pilihKaryawan, onLantai, onLepas }
   function tangga(x, g) {
     anakTangga(x, -7.6, 1.6, 0, g);
     anakTangga(x + 3, 1.6, -7.6, LT, g);
-    anakTangga(x, -7.6, 1.6, 2 * LT, g);
   }
   tangga(23.6, tanggaGrup);
 
   const spot = [];
-  const [g1, g2, g3, g4] = lantai;
+  const g1 = lantai[0], g2 = lantai[1], g3 = lantai[2];
 
   // ===================== LANTAI 3: KANTOR =====================
   const polaLantai = (gambar, ukuran = 512) => {
@@ -254,7 +250,7 @@ export function bangun({ wadah, label, pilih, pilihKaryawan, onLantai, onLepas }
     const m = bidang(alas, bayangMat, x, .068, z, g);
     m.rotation.x = -Math.PI / 2; m.scale.set(w, d, 1);
   }
-  function lantaiKayu(grup) {
+  function lantaiKayu() {
     const map = polaLantai(c => {
       c.fillStyle = '#B3815C'; c.fillRect(0, 0, 512, 512);
       for (let j = 0; j < 16; j++) for (let i = -1; i < 4; i++) {
@@ -265,18 +261,10 @@ export function bangun({ wadah, label, pilih, pilihKaryawan, onLantai, onLepas }
       }
     });
     map.wrapS = map.wrapT = T.RepeatWrapping; map.repeat.set(3, 3);
-    const kayu = box(43, .6, 35, '#AE845F', 0, -.6, 0, grup);
+    const kayu = box(43, .6, 35, '#AE845F', 0, -.6, 0, g3);
     kayu.material = new T.MeshStandardMaterial({ map });
   }
-  lantaiKayu(g3);
-  lantaiKayu(g4);
-  cangkang(g4, 3);
-  for (const x of [-19, 19]) for (const z of [-14, 0, 14]) tanaman(x, z, g4);
-  kanvas(0, 1.8, -16.95, 0, g4, 'FahmyID', '#0F345B', '#FFFFFF', 5, 2);
-  for (const x of [-10, 10]) {
-    box(15, .04, 28, '#2C636D', x, 0, 0, g4);
-    box(14.6, .02, 27.6, '#47858A', x, .04, 0, g4);
-  }
+  lantaiKayu();
   // Furnitur tetap berbagi satu geometri dan satu draw call.
   const dekor = [];
   function balok(w, h, d, warna, x, y, z) { dekor.push({ w, h, d, warna, x, y, z }); }
@@ -536,8 +524,8 @@ export function bangun({ wadah, label, pilih, pilihKaryawan, onLantai, onLepas }
     const z = tim === 'sistem' || n > kolom * 2 ? -11.6 : -8.3;
     return { x: x + (i % kolom - (kolom - 1) / 2) * (w - 1) / kolom - .4, z: z + Math.floor(i / kolom) * jarak };
   }
-  function buatMeja(x, z, grup = g3) {
-    const g = new T.Group(); g.position.set(x, 0, z); g.rotation.y = -Math.PI / 2; grup.add(g);
+  function buatMeja(x, z) {
+    const g = new T.Group(); g.position.set(x, 0, z); g.rotation.y = -Math.PI / 2; g3.add(g);
     bayang(g, 0, -.25, 4.4, 3.9);
     box(2.5, .12, 1.2, '#D9B27C', 0, 1.05, -.85, g);
     [[-1.15, -1.35], [1.15, -1.35], [-1.15, -.35], [1.15, -.35]].forEach(([a, c]) => box(.1, 1.05, .1, '#2B2F36', a, 0, c, g));
@@ -545,12 +533,12 @@ export function bangun({ wadah, label, pilih, pilihKaryawan, onLantai, onLepas }
     box(.16, .3, .12, '#2B2F36', 0, 1.14, -1.2, g); box(.5, .05, .34, '#2B2F36', 0, 1.14, -1.2, g);
     box(1.46, 1, .15, '#19354D', 0, 1.4, -1.22, g);
     const layar = box(1.31, .8, .04, '#4C86B8', 0, 1.52, -1.13, g);
-    if (grup === g3) layar.material = new T.MeshStandardMaterial({ roughness: .45 });
+    layar.material = new T.MeshStandardMaterial({ roughness: .45 });
     box(.8, .05, .3, '#20242B', 0, 1.17, -.55, g); cangkir(g, .95, 1.17, -.55, .8);
     box(.8, .16, .75, '#20242B', 0, .5, .1, g); box(1.02, 1.1, .23, '#234969', 0, .66, .52, g); box(.14, .5, .14, '#3A3F47', 0, 0, .1, g);
     return { g, layar };
   }
-  function buatOrang(b, klik = () => pilih(b.id)) {
+  function buatOrang(b) {
     const n = acak(b.nama);
     const baju = ['#0F345B', '#B5651D', '#129796', '#E9E9E9', '#6A3A80', '#A23B3B', '#0B57C9', '#CF8B00', '#2E7D4F'][n % 9];
     const rambut = ['#241A14', '#3B2618', '#5A3416', '#15171C', '#9A9DA3'][(n >>> 3) % 5];
@@ -587,13 +575,12 @@ export function bangun({ wadah, label, pilih, pilihKaryawan, onLantai, onLepas }
     const tanda = new T.Mesh(new T.OctahedronGeometry(.5), new T.MeshBasicMaterial()); akar.add(tanda);
     const emoji = new T.Sprite(emojiMat('☕')); emoji.scale.set(.85, .85, 1); emoji.position.set(0, 3.7, 0); emoji.visible = false; akar.add(emoji);
     const gelembung = new T.Sprite(emojiMat('💻').clone()); gelembung.scale.set(.8, .8, 1); gelembung.visible = false; akar.add(gelembung);
-    const tag = document.createElement('button'); tag.type = 'button'; tag.dataset.id = b.id; tag.onclick = klik; label.append(tag);
+    const tag = document.createElement('button'); tag.type = 'button'; tag.dataset.id = b.id; tag.onclick = () => pilih(b.id); label.append(tag);
     return { id: b.id, akar, tubuh, kaki, tangan, prop, zz, tanda, emoji, gelembung, gKey: '', emojiKey: '', diperbarui: 0, tag, fase: n % 97 / 10, grup: g3, fi: 2, spot: null, rute: [], sisa: 0, lari: 0, teks: '' };
   }
 
-  const staf = [];
   function bebasAct(act, kecuali) {
-    const terisi = new Set([...orang.values(), ...staf].filter(x => x !== kecuali).map(x => x.spot));
+    const terisi = new Set([...orang.values()].filter(x => x !== kecuali).map(x => x.spot));
     const calon = spot.filter(s => s.act === act && !terisi.has(s));
     return calon[Math.random() * calon.length | 0];
   }
@@ -634,99 +621,6 @@ export function bangun({ wadah, label, pilih, pilihKaryawan, onLantai, onLepas }
     o.spot = tujuan; o.sisa = 16 + Math.random() * 36;
     if (tujuan.pose === 'lari') o.lari = !jalan ? Math.random() * keliling : 0;
     o.prop && Object.values(o.prop).forEach(a => a.forEach(g => g.visible = false));
-  }
-
-  function kursiParkir(o, sakit) {
-    const g = o.akar;
-    box(1.3, .58, 1, '#224967', 0, 0, 0, g);
-    box(1.3, 1, .2, '#32618A', 0, .55, .47, g);
-    if (sakit) {
-      silinder(.42, .12, '#344357', 1.28, 0, 0, g);
-      silinder(.06, 3.3, '#CFDFE7', 1.28, 0, 0, g);
-      box(.83, .09, .1, '#CFDFE7', 1.05, 3.25, 0, g);
-      box(.49, .8, .26, '#F2FAFE', .8, 2.45, 0, g);
-      box(.45, .42, .28, '#68D8FF', .8, 2.46, 0, g);
-      box(.06, 1.41, .06, '#ECF8FF', .8, 1.04, -.1, g);
-      box(.36, .06, .06, '#ECF8FF', .68, 1.04, -.1, g);
-    } else {
-      box(.92, 1.17, .59, '#DB7732', 1.24, .16, -.24, g);
-      for (const x of [.96, 1.52]) {
-        box(.08, 1.72, .1, '#623625', x, .16, -.24, g);
-        box(.16, .2, .23, '#222D38', x, 0, -.24, g);
-      }
-      box(.65, .13, .13, '#222D38', 1.24, 1.8, -.24, g);
-    }
-  }
-
-  function jalanKeluar(o, i) {
-    const x = (i % 4 - 1.5) * 2;
-    const z = 15 - Math.floor(i / 4) * 2.6;
-    pergi(o, { grup: g1, fi: 0, pose: 'jalan', y: 0, ry: Math.PI,
-      jalur: [[x, z], [x, 23]] }, true);
-    o.akar.visible = true;
-    if (!tenang.matches) {
-      o.akar.position.z = z;
-      o.rute = [[x, 23]];
-    }
-  }
-
-  let susunan = '';
-  function susunKaryawan(data, istirahat) {
-    const kunci = JSON.stringify([data, istirahat]);
-    if (susunan === kunci) return;
-    susunan = kunci;
-    const sudahPulang = staf.map(o => o.spot.pose === 'jalan' && !o.akar.visible ? o.nama : null);
-    if (typeof dipilih === 'number' && staf[dipilih]?.nama !== data[dipilih]?.nama) {
-      dipilih = null; ikuti = false;
-    }
-    for (const o of staf) {
-      o.akar.removeFromParent();
-      o.meja.g.removeFromParent();
-      o.tag.remove();
-      o.tanda.geometry.dispose();
-      o.tanda.material.dispose();
-      o.gelembung.material.dispose();
-    }
-    staf.length = 0;
-    let bermain = 0, duduk = 0, pulang = 0, rehat = 0;
-    const baris = Math.max(4, Math.ceil(data.length / 6));
-    data.forEach((b, i) => {
-      const o = buatOrang({ nama: b.nama, id: i }, () => pilihKaryawan(i));
-      o.nama = b.nama;
-      staf.push(o);
-      const x = [-15.5, -10.8, -6, 4.4, 9.2, 14][i % 6];
-      const z = (Math.floor(i / 6) + .5) * 27 / baris - 13.5;
-      o.meja = buatMeja(x, z, g4);
-      o.tanda.visible = false;
-      o.tag.className = 'tag staf ' + b.kelas;
-      o.tag.textContent = b.nama + (b.status === 'masuk' && !b.telat ? '' : ' · ' + b.label);
-      if (b.status === 'masuk') {
-        o.meja.layar.material = bahan(b.telat ? '#E5B423' : '#18B6AD');
-        if (istirahat) {
-          const tujuan = bebasAct(rehat++ % 2 ? 'solat' : 'makan') || bebasAct('ngopi') || bebasAct('solat');
-          if (tujuan) { pergi(o, tujuan, tenang.matches); return; }
-        }
-        pergi(o, { grup: g4, fi: 3, pose: 'ketik', y: 0, ry: -Math.PI / 2, jalur: [[x - .1, z]] }, true);
-      } else if (b.status === 'pulang') {
-        jalanKeluar(o, pulang++);
-        if (sudahPulang[i] === b.nama) o.rute = [];
-      } else if (b.status === 'belum') {
-        const j = bermain++, kolom = Math.floor(j / 2) % 6;
-        const luar = j % 2 === 0 && j < 12;
-        const lokasi = luar ? [[-15, -12, -6, 6, 13, 21][kolom], 19.8] :
-          [-17 + kolom * 6 + (j >= 12 && j % 2 ? 2.8 : 0), 14 - Math.floor(j / 12) * 11];
-        const game = j % 3 === 1;
-        if (game) box(1.25, .58, 1, '#214364', 0, 0, 0, o.akar);
-        pergi(o, { grup: g1, fi: 0, pose: game ? 'duduk' : 'angkat', act: game ? 'game' : 'angkat',
-          prop: game ? 'stik' : 'dumbel', y: 0, ry: Math.PI + (kolom % 2 ? .55 : -.55), jalur: [lokasi] }, true);
-        if (luar) o.akar.position.y = -.54;
-      } else {
-        kursiParkir(o, b.status === 'sakit');
-        const j = duduk++;
-        pergi(o, { grup: g1, fi: 0, pose: 'duduk', y: 0, ry: Math.PI,
-          jalur: [[-17 + j % 9 * 4.25, -3 - Math.floor(j / 9) * 5]] }, true);
-      }
-    });
   }
 
   const sudutLintasan = [[LINTASAN.x, 0], [LINTASAN.x, LINTASAN.z], [-LINTASAN.x, LINTASAN.z], [-LINTASAN.x, -LINTASAN.z], [LINTASAN.x, -LINTASAN.z], [LINTASAN.x, 0]];
@@ -872,15 +766,7 @@ export function bangun({ wadah, label, pilih, pilihKaryawan, onLantai, onLepas }
       bola.position.set(3.9 + Math.sin(s * 2.3) * 1.5, 1.85 + Math.sin(s * 3.7) * .7, 3.74);
       layarGame.material.color.setHSL(.6 + Math.sin(s * .4) * .08, .7, .42);
     }
-    for (const o of staf) {
-      if (!o.grup.visible && dipilih !== o.id) continue;
-      if (o.spot.pose === 'jalan') {
-        o.akar.visible = !!o.rute.length || tenang.matches || o.id === dipilih;
-        o.akar.position.y = -.54 * T.MathUtils.clamp(o.akar.position.z - 17, 0, 1);
-      }
-      if (o.akar.visible) gerak(o, s, dt);
-    }
-    const o = typeof dipilih === 'number' ? staf[dipilih] : orang.get(dipilih);
+    const o = orang.get(dipilih);
     if (ikuti && o) {
       if (transisi) {
         const tujuan = 3.1;
@@ -900,15 +786,6 @@ export function bangun({ wadah, label, pilih, pilihKaryawan, onLantai, onLepas }
     R.render(sc, cam);
     label.classList.toggle('dekat', cam.zoom >= 1.6);
     const terpasang = [];
-    const rombongan = staf.filter(m => m.spot.pose === 'jalan' && m.akar.visible).length > 2;
-    for (const m of staf) {
-      const ramai = rombongan && m.spot.pose === 'jalan';
-      const sempit = wadah.clientWidth <= 600 && cam.zoom < 1.6 && m.tag.classList.contains('kerja');
-      if (!m.grup.visible || !m.akar.visible || (mode < 0 && m.fi !== 3) ||
-          ((ramai || sempit) && m.id !== dipilih && m !== botSorot)) { m.tag.hidden = true; continue; }
-      m.akar.getWorldPosition(wv);
-      tempel(m.tag, wv.x, wv.y + 3.4, wv.z, terpasang);
-    }
     const urutan = [...orang.values()].sort((a, b) => (a.keadaan === 'selesai') - (b.keadaan === 'selesai'));
     for (const m of urutan) {
       if (!m.grup.visible) { m.tag.hidden = true; continue; }
@@ -949,9 +826,9 @@ export function bangun({ wadah, label, pilih, pilihKaryawan, onLantai, onLepas }
     if (n < 0) { lantai.forEach((g, i) => { g.visible = true; g.position.set(0, i * LT, 0); }); }
     else { lantai.forEach((g, i) => { g.visible = i === n; g.position.set(0, 0, 0); }); }
     ekstensi.forEach(o => { o.visible = n < 0; });
-    badan1.visible = n === 1; badan2.visible = n === 2; badan3.visible = n === 3;
+    badan1.visible = n === 1; badan2.visible = n === 2;
     kota.position.y = (n < 0 ? 0 : -n * LT) - .7;   // permukaan jalan = dasar gedung, jadi lantai atas tidak melayang
-    const ty = n < 0 ? 1.5 * LT + 1 : n >= 2 ? .45 : 0;
+    const ty = n < 0 ? LT + 1 : n === 2 ? .45 : 0;
     cam.position.sub(kontrol.target);
     kontrol.target.set(0, ty, 0);
     cam.position.add(kontrol.target);
@@ -1086,7 +963,7 @@ export function bangun({ wadah, label, pilih, pilihKaryawan, onLantai, onLepas }
     for (const x of [-5, 5]) silinder(.16, 5.1, '#20242B', x, dasar, PZ / 2 + 2.9, g);
     return g;
   }
-  const badan1 = badanGedung(1), badan2 = badanGedung(2), badan3 = badanGedung(3);
+  const badan1 = badanGedung(1), badan2 = badanGedung(2);
 
   function ukur() {
     const w = wadah.clientWidth, h = wadah.clientHeight, rasio = w / h;
@@ -1102,8 +979,8 @@ export function bangun({ wadah, label, pilih, pilihKaryawan, onLantai, onLepas }
     const r = R.domElement.getBoundingClientRect();
     const skala = cam.zoom * r.width / (cam.right - cam.left);
     let terdekat, jarak = Math.max(e.pointerType === 'touch' ? 17 : 9, skala * .8);
-    for (const o of [...orang.values(), ...staf]) {
-      if (!o.grup.visible || !o.akar.visible) continue;
+    for (const o of orang.values()) {
+      if (!o.grup.visible) continue;
       o.tubuh.localToWorld(v.set(0, 1.4, 0)).project(cam);
       const d = Math.hypot((v.x + 1) * r.width / 2 + r.left - e.clientX, (1 - v.y) * r.height / 2 + r.top - e.clientY);
       if (d < jarak) { terdekat = o; jarak = d; }
@@ -1134,11 +1011,7 @@ export function bangun({ wadah, label, pilih, pilihKaryawan, onLantai, onLepas }
   kanvas3D.addEventListener('pointercancel', lepas);
   kanvas3D.addEventListener('wheel', lepas, { passive: true });
   kanvas3D.addEventListener('pointerup', e => {
-    if (tekan?.bot && Math.hypot(e.clientX - tekan.x, e.clientY - tekan.y) <= 5) {
-      const o = tekan.bot;
-      if (staf[o.id] === o) pilihKaryawan(o.id);
-      else if (orang.get(o.id) === o) pilih(o.id);
-    }
+    if (tekan?.bot && orang.has(tekan.bot.id) && Math.hypot(e.clientX - tekan.x, e.clientY - tekan.y) <= 5) pilih(tekan.bot.id);
     tekan = null;
   });
   R.setAnimationLoop(bingkai);
@@ -1147,19 +1020,11 @@ export function bangun({ wadah, label, pilih, pilihKaryawan, onLantai, onLepas }
   tenang.addEventListener('change', () => {
     if (!tenang.matches) return;
     kontrol.autoRotate = false;
-    for (const o of [...orang.values(), ...staf]) if (o.rute.length) pergi(o, o.spot, true);
+    for (const o of orang.values()) if (o.rute.length) pergi(o, o.spot, true);
   });
   setLantai(2);
 
   return {
-    susunKaryawan,
-    fokusKaryawan(i) {
-      const o = staf[i];
-      if (o.spot.pose === 'jalan' && !o.akar.visible) jalanKeluar(o, 0);
-      if (mode !== o.fi) setLantai(o.fi);
-      dipilih = i; ikuti = true; transisi = true; tulisLabel();
-      return mode;
-    },
     cahaya(pilihan) { cahaya = pilihan; terapkanWaktu(); },
     susun(bots, pendek) {
       const urut = {}, doa = tenang.matches ? null : solatSekarang();
