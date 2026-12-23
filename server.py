@@ -82,14 +82,18 @@ def rangkum(bots, agents, automations, runs, sekarang):
         nama = b["name"]
         milik = [a for a in agents if a.get("workspace") == nama]
         terbaru = max(milik, key=lambda a: a.get("updatedAt") or 0, default={})
+        pemilik = max((a for a in milik if a.get("_worker")),
+                      key=lambda a: a["_worker"]["updatedAt"], default=None)
+        sumber = (pemilik or terbaru).get("_sumber")
+        if pemilik:
+            terbaru = pemilik["_worker"]
         status = {a.get("state") for a in milik}
         run = max((r for r in runs if r.get("workspaceDisplayName") == nama),
                   key=lambda r: r.get("createdAt") or 0, default={})
-        sumber = terbaru.get("_sumber")
         pesan = (terbaru.get("lastAssistantMessage") or "").strip()
         umur = sekarang - (terbaru.get("updatedAt") or 0)
         catatan = ""
-        if "working" in status:
+        if pemilik or "working" in status:
             keadaan = "kerja"
         elif status & {"blocked", "waiting"}:
             keadaan = "boss"
@@ -122,12 +126,40 @@ def orca(*perintah, kunci, batas=10):
     return data["result"][kunci]
 
 
+def baca_agen(*lingkungan, batas=10):
+    agen = orca("agent", "list", *lingkungan, kunci="agents", batas=batas)
+    per_pane = {a["paneKey"]: a for a in agen if a.get("paneKey")}
+    if not per_pane:
+        return agen
+    # agent list tidak menyertakan parentPaneKey untuk worker lintas workspace.
+    try:
+        ruang = orca("worktree", "ps", *lingkungan, kunci="worktrees", batas=batas)
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, RuntimeError):
+        print("Hubungan worker Orca tidak terbaca.", file=sys.stderr)
+        return agen
+    sesi = {s["paneKey"]: s for w in ruang for s in w.get("agents", []) if s.get("paneKey")}
+    for kunci, s in sesi.items():
+        if s.get("state") != "working":
+            continue
+        judul = s.get("taskTitle") or per_pane.get(kunci, {}).get("title") or "Worker Orca"
+        waktu = s.get("updatedAt") or 0
+        dilihat = {kunci}
+        atas = s.get("parentPaneKey")
+        while atas and atas not in dilihat:
+            dilihat.add(atas)
+            a = per_pane.get(atas)
+            if a and waktu >= a.get("_worker", {}).get("updatedAt", 0):
+                a["_worker"] = {"title": judul, "updatedAt": waktu}
+            atas = sesi.get(atas, {}).get("parentPaneKey")
+    return agen
+
+
 def baca_agen_remote():
     agen = []
     status = {}
     for lingkungan in ORCA_REMOTE_ENVIRONMENTS:
         try:
-            hasil = orca("agent", "list", "--environment", lingkungan, kunci="agents", batas=5)
+            hasil = baca_agen("--environment", lingkungan, batas=5)
             agen.extend({**a, "_sumber": lingkungan} for a in hasil)
             status[lingkungan] = {"ok": True}
         except Exception as e:
@@ -187,12 +219,14 @@ def baca_openclaw(sekarang):
 def ambil():
     sekarang = int(time.time() * 1000)
     with ThreadPoolExecutor(6) as p:
+        lokal = p.submit(baca_agen)
         tugas = [p.submit(orca, *c, kunci=k) for c, k in (
-            (("bot", "list"), "bots"), (("agent", "list"), "agents"),
+            (("bot", "list"), "bots"),
             (("automations", "list"), "automations"), (("automations", "runs", "--limit", "100"), "runs"))]
         remote = p.submit(baca_agen_remote)
         oc = p.submit(baca_openclaw, sekarang)
-        bots, agents, automations, runs = [t.result() for t in tugas]
+        bots, automations, runs = [t.result() for t in tugas]
+        agents = lokal.result()
         agen_remote, status_remote = remote.result()
         agents.extend(agen_remote)
         hasil = rangkum(bots, agents, automations, runs, sekarang)
