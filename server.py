@@ -136,68 +136,52 @@ def baca_agen_remote():
     return agen, status
 
 
+def sesi_openclaw(**pilihan):
+    params = dict(rowMode="compact", configuredAgentsOnly=True, includeLastMessage=False,
+                  includeDerivedTitles=False, **pilihan)
+    hasil = subprocess.run(
+        [str(OPENCLAW), "gateway", "call", "sessions.list", "--json", "--params", json.dumps(params)],
+        capture_output=True, text=True, timeout=5, check=True)
+    data = json.loads(hasil.stdout)
+    if not isinstance(data, dict) or not isinstance(data.get("sessions"), list):
+        raise ValueError("Daftar sesi tidak terbaca")
+    return data["sessions"]
+
+
 def baca_openclaw(sekarang):
-    """Satu kartu Safira dari OpenClaw di Mac (bukan bot Orca). Gagal CLI = gateway mati."""
+    """Satu kartu Safira dari aktivitas Gateway OpenClaw di Mac."""
+    kartu = {
+        "id": SAFIRA_ID, "nama": "Safira", "tim": "sistem", "keadaan": "gagal",
+        "catatan": "", "tugas": "OpenClaw · Safira", "pesan": "", "diperbarui": None, "berikut": None,
+    }
     if not OPENCLAW.exists():
-        return {
-            "id": SAFIRA_ID, "nama": "Safira", "tim": "sistem", "keadaan": "gagal",
-            "catatan": "OpenClaw CLI tidak ada.", "tugas": "OpenClaw", "pesan": "",
-            "diperbarui": None, "berikut": None,
-        }
+        return {**kartu, "catatan": "OpenClaw CLI tidak ada."}
     try:
-        sesi = subprocess.run(
-            [str(OPENCLAW), "sessions", "--json", "--active", "120", "--all-agents"],
-            capture_output=True, text=True, timeout=5, check=False)
+        # activeMinutes menyaring waktu pembaruan dan bisa membuang pekerjaan yang panjang.
+        sesi = sesi_openclaw(activeOnly=True) or sesi_openclaw(activeMinutes=120)
+        terbaru = max(sesi, key=lambda s: s.get("updatedAt") or 0, default={})
+        kartu["diperbarui"] = terbaru.get("updatedAt")
+        if any(s.get("hasActiveRun") is True for s in sesi):
+            return {**kartu, "keadaan": "kerja", "pesan": "Sedang bekerja."}
+        if any(s.get("waitingForBackgroundProcess") is True for s in sesi):
+            return {**kartu, "keadaan": "kerja", "pesan": "Menunggu proses latar selesai."}
         pending = subprocess.run(
             [str(OPENCLAW), "approvals", "pending", "--json"],
-            capture_output=True, text=True, timeout=5, check=False)
-    except (OSError, subprocess.SubprocessError) as e:
-        return {
-            "id": SAFIRA_ID, "nama": "Safira", "tim": "sistem", "keadaan": "gagal",
-            "catatan": f"OpenClaw tidak terbaca: {e}", "tugas": "OpenClaw", "pesan": "",
-            "diperbarui": None, "berikut": None,
-        }
-    if sesi.returncode != 0:
-        return {
-            "id": SAFIRA_ID, "nama": "Safira", "tim": "sistem", "keadaan": "gagal",
-            "catatan": "Gateway OpenClaw mati atau tidak menjawab.", "tugas": "OpenClaw",
-            "pesan": (sesi.stderr or sesi.stdout or "")[-400:], "diperbarui": None, "berikut": None,
-        }
-    try:
-        data = json.loads(sesi.stdout or "{}")
-    except ValueError:
-        data = {}
-    sessions = data.get("sessions") or []
-    try:
-        appr = json.loads(pending.stdout or "{}") if pending.returncode == 0 else {}
-    except ValueError:
-        appr = {}
+            capture_output=True, text=True, timeout=5, check=True)
+        appr = json.loads(pending.stdout)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return {**kartu, "catatan": "OpenClaw tidak terbaca."}
     nunggu = appr.get("approvals") or appr.get("pending") or []
     if isinstance(nunggu, dict):
         nunggu = nunggu.get("items") or nunggu.get("approvals") or []
-    kerja_status = {"running", "working", "active", "in_progress", "streaming", "busy"}
-    gagal_status = {"failed", "timeout", "error", "crashed"}
-    terbaru = max(sessions, key=lambda s: s.get("updatedAt") or 0, default={})
-    pesan = ""
-    if terbaru:
-        kunci = (terbaru.get("key") or "").split(":")[-1]
-        pesan = f"{terbaru.get('status') or 'idle'} · {kunci}"[:200]
-    if any((s.get("status") or "") in kerja_status for s in sessions):
-        keadaan, catatan = "kerja", ""
-    elif nunggu:
-        keadaan, catatan = "boss", f"{len(nunggu)} persetujuan menunggu."
-    elif any((s.get("status") or "") in gagal_status and (s.get("ageMs") or 0) < HARI for s in sessions):
-        buruk = next(s for s in sessions if (s.get("status") or "") in gagal_status)
-        keadaan, catatan = "gagal", f"Sesi {buruk.get('status')}."
-    elif any(s.get("abortedLastRun") and (s.get("ageMs") or 0) < HARI for s in sessions):
-        keadaan, catatan = "gagal", "Sesi terakhir dibatalkan."
-    else:
-        keadaan, catatan = "selesai", ""
-    return {
-        "id": SAFIRA_ID, "nama": "Safira", "tim": "sistem", "keadaan": keadaan, "catatan": catatan,
-        "tugas": "OpenClaw · Safira", "pesan": pesan,
-        "diperbarui": terbaru.get("updatedAt"), "berikut": None,
-    }
+    if nunggu:
+        return {**kartu, "keadaan": "boss", "catatan": f"{len(nunggu)} persetujuan menunggu."}
+    for s in sesi:
+        if s.get("status") in {"failed", "timeout", "error", "crashed"}:
+            return {**kartu, "catatan": f"Sesi {s['status']}."}
+    if any(s.get("abortedLastRun") for s in sesi):
+        return {**kartu, "catatan": "Sesi terakhir dibatalkan."}
+    return {**kartu, "keadaan": "selesai"}
 
 
 def ambil():
