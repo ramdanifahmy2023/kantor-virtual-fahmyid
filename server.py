@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Kantor FahmyID: pantau bot Orca. Jalankan: python3 server.py  |  uji: python3 server.py --uji"""
 import hashlib
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 import hmac
 import json
 import secrets
@@ -11,6 +11,7 @@ import sys
 import threading
 import time
 import urllib.parse
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -327,6 +328,93 @@ def baca_kuota():
     return _kuota_cache["isi"]
 
 
+TRACSH_ENV = Path.home() / ".orca/bots/fahra/secrets/tracsh-mcp.env"
+WIB = timezone(timedelta(hours=7))
+
+
+def daftar_tracsh(token, resource):
+    offset = 0
+    for _ in range(50):
+        arg = {"resource": resource, "limit": 100, "offset": offset}
+        rpc = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+               "params": {"name": "list", "arguments": arg}}
+        req = urllib.request.Request("https://tracsh.com/mcp/index.php", json.dumps(rpc).encode(),
+                                     {"Content-Type": "application/json", "Authorization": "Bearer " + token})
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            hasil = json.load(resp)["result"]
+        if hasil.get("isError"):
+            raise ValueError("Tracsh menolak permintaan")
+        halaman = json.loads(hasil["content"][0]["text"])
+        if not isinstance(halaman["rows"], list):
+            raise ValueError("Format Tracsh berubah")
+        yield from halaman["rows"]
+        lanjut = halaman["next_offset"]
+        if lanjut is None:
+            return
+        if type(lanjut) is not int or lanjut <= offset:
+            break
+        offset = lanjut
+    raise ValueError("Halaman Tracsh tidak lengkap")
+
+
+def ambil_karyawan(sekarang):
+    token = next(baris.split("=", 1)[1].strip() for baris in TRACSH_ENV.read_text().splitlines()
+                 if baris.startswith("TRACSH_MCP_TOKEN="))
+    hari = sekarang.date()
+    catatan = {}
+    for p in daftar_tracsh(token, "presences"):
+        tanggal = datetime.fromisoformat(p["created"]).date()
+        if tanggal < hari:  # list diurutkan dari catatan terbaru
+            break
+        if tanggal == hari:
+            catatan.setdefault(str(p["accountId"]), p)
+    if not catatan:
+        return {"libur": True, "karyawan": []}
+
+    aktif = {str(a["id"]) for a in daftar_tracsh(token, "accounts") if str(a["is_active"]) == "1"}
+    nama = {str(e["accountId"]): e["name"].split()[0] for e in daftar_tracsh(token, "employes")
+            if str(e["accountId"]) in aktif}
+    if not nama:
+        raise ValueError("Daftar karyawan tidak tersedia")
+
+    def jam(nilai):
+        return datetime.fromisoformat(nilai).strftime("%H:%M") if nilai else None
+
+    karyawan = []
+    for akun, panggilan in sorted(nama.items(), key=lambda item: item[1].casefold()):
+        p = catatan.get(akun)
+        masuk = jam(p["checkIn"]) if p else None
+        keluar = jam(p["checkOut"]) if p else None
+        if p and p["status"] in ("sakit", "izin"):
+            status = p["status"]
+        elif keluar or sekarang.hour >= (18 if masuk else 16):
+            status = "pulang"
+        else:
+            status = "masuk" if masuk else "belum"
+        karyawan.append({"nama": panggilan, "status": status, "masuk": masuk, "keluar": keluar,
+                         "telat": bool(masuk and str(p["is_late"]) == "1")})
+    return {"libur": False, "karyawan": karyawan}
+
+
+kunci_karyawan = threading.Lock()
+cache_karyawan = None
+cek_berikut = 0
+
+
+def baca_karyawan():
+    global cache_karyawan, cek_berikut
+    with kunci_karyawan:
+        if time.monotonic() >= cek_berikut:
+            try:
+                cache_karyawan = {**ambil_karyawan(datetime.now(WIB)), "usang": False}
+            except Exception:
+                # Pesan galat pemasok bisa memuat data pribadi.
+                if cache_karyawan:
+                    cache_karyawan = {**cache_karyawan, "usang": True}
+            cek_berikut = time.monotonic() + 60
+        return cache_karyawan
+
+
 STATIS = {"/": ("index.html", "text/html"), "/kantor-app": ("kantor.js", "text/javascript"),
           "/logo.png": ("logo.png", "image/png")}
 
@@ -399,6 +487,9 @@ class Halaman(BaseHTTPRequestHandler):
         if jalur in STATIS:
             berkas, jenis = STATIS[jalur]
             return self.kirim(200, jenis, (Path(__file__).parent / berkas).read_bytes())
+        if jalur == "/api/karyawan":
+            isi = baca_karyawan()
+            return self.kirim(200 if isi else 503, "application/json", json.dumps(isi).encode())
         if jalur == "/api/kuota":
             return self.kirim(200, "application/json", json.dumps(baca_kuota()).encode())
         if jalur == "/api/events":
