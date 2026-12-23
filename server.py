@@ -5,6 +5,7 @@ from datetime import datetime
 import hmac
 import json
 import secrets
+import select
 import subprocess
 import sys
 import threading
@@ -17,6 +18,7 @@ from pathlib import Path
 PORT = 8765
 OPENCLAW = Path.home() / ".openclaw" / "bin" / "openclaw"
 SAFIRA_ID = "openclaw-safira"
+ORCA_REMOTE_ENVIRONMENTS = ("meizura",)
 HARI = 86400_000
 KONTEN = ("Aldi", "Azra", "Wahyu", "Repliz", "omen")
 HOST_PUBLIK = "virtual.fahra.my.id"  # lewat Cloudflare Tunnel: wajib PIN
@@ -81,6 +83,7 @@ def rangkum(bots, agents, automations, runs, sekarang):
         status = {a.get("state") for a in milik}
         run = max((r for r in runs if r.get("workspaceDisplayName") == nama),
                   key=lambda r: r.get("createdAt") or 0, default={})
+        sumber = terbaru.get("_sumber")
         pesan = (terbaru.get("lastAssistantMessage") or "").strip()
         umur = sekarang - (terbaru.get("updatedAt") or 0)
         catatan = ""
@@ -103,17 +106,32 @@ def rangkum(bots, agents, automations, runs, sekarang):
         hasil.append({
             "id": b["id"], "nama": nama, "tim": tim(nama), "keadaan": keadaan, "catatan": catatan,
             "tugas": terbaru.get("title") or "", "pesan": pesan[-1200:], "diperbarui": terbaru.get("updatedAt"),
+            "sumber": sumber,
             "berikut": berikut and {"nama": berikut["name"], "pada": berikut["nextRunAt"]},
         })
     return hasil
 
 
-def orca(*perintah, kunci):
-    out = subprocess.run(["orca", *perintah, "--json"], capture_output=True, text=True, timeout=10, check=True).stdout
+def orca(*perintah, kunci, batas=10):
+    out = subprocess.run(["orca", *perintah, "--json"], capture_output=True, text=True, timeout=batas, check=True).stdout
     data = json.loads(out)
     if not data.get("ok", True):
         raise RuntimeError(data.get("error", {}).get("message", "orca gagal"))
     return data["result"][kunci]
+
+
+def baca_agen_remote():
+    agen = []
+    status = {}
+    for lingkungan in ORCA_REMOTE_ENVIRONMENTS:
+        try:
+            hasil = orca("agent", "list", "--environment", lingkungan, kunci="agents", batas=5)
+            agen.extend({**a, "_sumber": lingkungan} for a in hasil)
+            status[lingkungan] = {"ok": True}
+        except Exception as e:
+            print(f"gagal membaca agen {lingkungan}: {e}", file=sys.stderr)
+            status[lingkungan] = {"ok": False}
+    return agen, status
 
 
 def baca_openclaw(sekarang):
@@ -122,7 +140,7 @@ def baca_openclaw(sekarang):
         return {
             "id": SAFIRA_ID, "nama": "Safira", "tim": "sistem", "keadaan": "gagal",
             "catatan": "OpenClaw CLI tidak ada.", "tugas": "OpenClaw", "pesan": "",
-            "diperbarui": sekarang, "berikut": None,
+            "diperbarui": None, "berikut": None,
         }
     try:
         sesi = subprocess.run(
@@ -135,13 +153,13 @@ def baca_openclaw(sekarang):
         return {
             "id": SAFIRA_ID, "nama": "Safira", "tim": "sistem", "keadaan": "gagal",
             "catatan": f"OpenClaw tidak terbaca: {e}", "tugas": "OpenClaw", "pesan": "",
-            "diperbarui": sekarang, "berikut": None,
+            "diperbarui": None, "berikut": None,
         }
     if sesi.returncode != 0:
         return {
             "id": SAFIRA_ID, "nama": "Safira", "tim": "sistem", "keadaan": "gagal",
             "catatan": "Gateway OpenClaw mati atau tidak menjawab.", "tugas": "OpenClaw",
-            "pesan": (sesi.stderr or sesi.stdout or "")[-400:], "diperbarui": sekarang, "berikut": None,
+            "pesan": (sesi.stderr or sesi.stdout or "")[-400:], "diperbarui": None, "berikut": None,
         }
     try:
         data = json.loads(sesi.stdout or "{}")
@@ -176,18 +194,21 @@ def baca_openclaw(sekarang):
     return {
         "id": SAFIRA_ID, "nama": "Safira", "tim": "sistem", "keadaan": keadaan, "catatan": catatan,
         "tugas": "OpenClaw · Safira", "pesan": pesan,
-        "diperbarui": terbaru.get("updatedAt") or sekarang, "berikut": None,
+        "diperbarui": terbaru.get("updatedAt"), "berikut": None,
     }
 
 
 def ambil():
     sekarang = int(time.time() * 1000)
-    with ThreadPoolExecutor(5) as p:
+    with ThreadPoolExecutor(6) as p:
         tugas = [p.submit(orca, *c, kunci=k) for c, k in (
             (("bot", "list"), "bots"), (("agent", "list"), "agents"),
             (("automations", "list"), "automations"), (("automations", "runs", "--limit", "100"), "runs"))]
+        remote = p.submit(baca_agen_remote)
         oc = p.submit(baca_openclaw, sekarang)
         bots, agents, automations, runs = [t.result() for t in tugas]
+        agen_remote, status_remote = remote.result()
+        agents.extend(agen_remote)
         hasil = rangkum(bots, agents, automations, runs, sekarang)
         try:
             hasil.append(oc.result())
@@ -196,37 +217,39 @@ def ambil():
             hasil.append({
                 "id": SAFIRA_ID, "nama": "Safira", "tim": "sistem", "keadaan": "gagal",
                 "catatan": "OpenClaw tidak terbaca.", "tugas": "OpenClaw", "pesan": "",
-                "diperbarui": sekarang, "berikut": None,
+                "diperbarui": None, "berikut": None,
             })
-    return {"pada": sekarang, "bots": hasil}
+    return {"pada": sekarang, "bots": hasil, "remote": status_remote}
 
 
+JEDA_STATE = 4
 kunci_cache = threading.Lock()
-cache = {"pada": 0, "isi": None}
-_segar = threading.Lock()
+cache = {"berikut": 0, "isi": None}
 
 
-def segarkan_state(tunggu=False):
-    """Ambil data Orca sekali; aman dipanggil paralel (hanya satu fetch jalan)."""
-    dapat = _segar.acquire(blocking=tunggu)
-    if not dapat:
-        return
-    try:
-        # Sudah diisi request lain yang selesai saat kita menunggu kunci.
-        with kunci_cache:
-            if cache["isi"] is not None and time.time() - cache["pada"] <= 4:
-                return
-        try:
-            isi = ambil()
-        except Exception as e:
-            print("gagal membaca Orca:", e, file=sys.stderr)
-            with kunci_cache:
-                cache["pada"] = time.time()
-            return
-        with kunci_cache:
-            cache.update(isi=isi, pada=time.time())
-    finally:
-        _segar.release()
+def baca_state():
+    # Semua tab dan polling berbagi satu pembacaan, termasuk saat CLI gagal.
+    with kunci_cache:
+        if time.monotonic() >= cache["berikut"]:
+            try:
+                isi = ambil()
+                lama = cache["isi"]
+                if lama and isi.get("remote"):
+                    gagal = {n for n, s in isi["remote"].items() if not s.get("ok")}
+                    lama_remote = {b["id"]: b for b in lama.get("bots", []) if b.get("sumber") in gagal}
+                    for b in isi.get("bots", []):
+                        if b["id"] in lama_remote:
+                            b.update(lama_remote[b])
+                    if gagal:
+                        isi["peringatan"] = "Remote " + ", ".join(sorted(gagal)) + " terlambat. Menampilkan data terakhir."
+            except Exception as e:
+                print("gagal membaca Orca:", e, file=sys.stderr)
+                if cache["isi"]:
+                    isi = {**cache["isi"], "peringatan": "Pembaruan terlambat. Menampilkan data terakhir."}
+                else:
+                    isi = {"galat": "Orca tidak terbaca. Pastikan Orca terbuka."}
+            cache.update(isi=isi, berikut=time.monotonic() + JEDA_STATE)
+        return cache["isi"], cache["berikut"]
 
 
 # Path "/kantor.js" dihindari: Cloudflare Tunnel (zona fahra.my.id) memblokir semua path berekstensi
@@ -378,26 +401,32 @@ class Halaman(BaseHTTPRequestHandler):
             return self.kirim(200, jenis, (Path(__file__).parent / berkas).read_bytes())
         if jalur == "/api/kuota":
             return self.kirim(200, "application/json", json.dumps(baca_kuota()).encode())
-        if jalur != "/api/state":
-            return self.kirim(404, "text/plain", b"tidak ada")
-        # Balas cache segera; segarkan di latar supaya HP/tunnel tidak timeout saat Orca lambat.
-        with kunci_cache:
-            isi = cache["isi"]
-            basi = time.time() - cache["pada"] > 4
-        if isi is not None and basi:
-            threading.Thread(target=segarkan_state, daemon=True).start()
-            return self.kirim(200, "application/json", json.dumps(isi).encode())
-        if isi is not None:
-            return self.kirim(200, "application/json", json.dumps(isi).encode())
+        if jalur == "/api/events":
+            return self.alirkan()
+        if jalur == "/api/state":
+            isi, _ = baca_state()
+            return self.kirim(503 if "galat" in isi else 200, "application/json", json.dumps(isi).encode())
+        return self.kirim(404, "text/plain", b"tidak ada")
+
+    def alirkan(self):
+        self.close_connection = True
+        self.connection.settimeout(15)
         try:
-            segarkan_state(tunggu=True)
-            with kunci_cache:
-                isi = cache["isi"]
-            if isi is None:
-                raise RuntimeError("kosong")
-            self.kirim(200, "application/json", json.dumps(isi).encode())
-        except Exception:
-            self.kirim(503, "application/json", json.dumps({"galat": "Orca tidak terbaca. Pastikan Orca terbuka."}).encode())
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-store, no-transform")
+            self.send_header("X-Accel-Buffering", "no")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            while True:
+                isi, berikut = baca_state()
+                self.wfile.write(b"data: " + json.dumps(isi).encode() + b"\n\n")
+                self.wfile.flush()
+                # Tunggu jadwal baca berikutnya atau tab ditutup.
+                if select.select([self.connection], [], [], max(0, berikut - time.monotonic()))[0]:
+                    return
+        except OSError:
+            return
 
     def log_message(self, *a):
         pass
@@ -422,7 +451,32 @@ def uji_kuota():
     assert rangkum_kuota({}, {}, t) == {"model": [], "diperbarui": None}
 
 
+def uji_state():
+    from unittest.mock import patch
+    contoh = {"pada": 123, "bots": []}
+    with patch.dict(cache, berikut=0), patch(__name__ + ".ambil", side_effect=[contoh, TimeoutError(), contoh]) as baca:
+        assert baca_state()[0] == baca_state()[0] == contoh and baca.call_count == 1
+        cache["berikut"] = 0
+        with patch("sys.stderr"):
+            assert "peringatan" in baca_state()[0] and "peringatan" in baca_state()[0] and baca.call_count == 2
+        cache["berikut"] = 0
+        assert baca_state()[0] == contoh
+
+
+def uji_agen_remote():
+    from unittest.mock import patch
+    agen = [{"workspace": "syakira aff naira", "state": "working"}]
+    with patch(__name__ + ".orca", return_value=agen):
+        remote, status = baca_agen_remote()
+        assert remote[0]["workspace"] == "syakira aff naira" and remote[0]["_sumber"] == "meizura"
+        assert status == {"meizura": {"ok": True}}
+    with patch(__name__ + ".orca", side_effect=RuntimeError("remote mati")), patch("sys.stderr"):
+        assert baca_agen_remote() == ([], {"meizura": {"ok": False}})
+
+
 def uji():
+    uji_state()
+    uji_agen_remote()
     uji_kuota()
     t = 10 * HARI
     bot = {"id": "1", "name": "Oji Operasional Nebula"}
