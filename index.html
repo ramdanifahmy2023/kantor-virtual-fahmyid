@@ -87,7 +87,7 @@ nav button:hover,#kembali:hover{background:#edf4fa}
 .ruang:hover,.ruang:focus-visible{border-color:var(--emas)}
 .durasi{font-weight:400}
 @container (max-width:680px){.sempit:not(.dekat) .ruang{display:none}}
-#lapis:not(.namaSemua) .tag:is(.selesai,.jeda):not(.disorot,.sorotDaftar,:focus-visible,[aria-pressed=true]){opacity:0;pointer-events:none}
+#lapis:not(.namaSemua) .tag:is(.selesai,.jeda):not(.staf,.disorot,.sorotDaftar,:focus-visible,[aria-pressed=true]){opacity:0;pointer-events:none}
 .titik{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;background:var(--k)}
 .kerja{--k:var(--kerja);--kb:#daf6ef;--kt:#056353}
 .selesai{--k:#347ec1;--kb:#e8f2fd;--kt:#235983}
@@ -96,7 +96,9 @@ nav button:hover,#kembali:hover{background:#edf4fa}
 .jeda{--k:var(--jeda);--kb:#e8ebef;--kt:#4f5864}
 aside{background:white;display:flex;flex-direction:column;min-height:0}
 nav{display:flex;gap:4px;padding:7px 15px 0;border-bottom:1px solid var(--garis)}
-nav button{flex:1;border-radius:6px 6px 0 0;min-height:52px;color:var(--redup);font-size:14px}
+nav button{flex:1;flex-direction:column;gap:3px;border-radius:6px 6px 0 0;min-height:56px;color:var(--redup);font-size:13px}
+nav button:first-child{position:relative}
+#jumlah{position:absolute;top:4px;left:calc(50% + 9px)}
 nav button[aria-pressed=true]{color:#034db3;box-shadow:inset 0 -3px currentColor}
 nav .icon,.cari .icon{width:18px;height:18px}
 #jumlah{font-size:12px;padding:1px 5px;background:#e7f1ff;border-radius:5px;color:#134983}
@@ -126,6 +128,15 @@ li button:hover{background:#f0f6fc}
 .kecil,.kosong,footer{font-size:13px;color:var(--redup)}
 footer{margin-top:28px;text-align:center;font-style:italic}
 #galat{padding:12px 18px;margin:0;color:#8f2118;background:#fff0ec}
+#absenInfo{margin:0;color:var(--redup);font-size:13px}
+#absenInfo.usang{color:#962019;font-weight:600}
+#absenIsi li button{min-height:48px;padding:5px 0}
+#absenIsi .avatar{width:32px;height:32px}
+#absenIsi .jamAbsen{margin-left:auto;color:var(--redup);font-size:13px;white-space:nowrap}
+#lapis .tag.staf{background:var(--kb);color:var(--kt)}
+#lapis .staf.kerja{background:#00665a;color:white}
+#absenPesan{position:absolute;bottom:82px;left:50%;transform:translateX(-50%);padding:6px 10px;border-radius:7px;background:#fff0bf;color:#724c00;width:max-content;max-width:92%;font-size:13px}
+#kantor:has([data-lantai="2"][aria-pressed=true]) #absenPesan{display:none}
 .rangka{display:flex;flex-direction:column;gap:8px;margin:0 0 14px}
 .rangka[hidden]{display:none}
 .rangka i{display:block;height:44px;border-radius:8px;background:linear-gradient(90deg,#EEF2F6,#E2E8EF,#EEF2F6);background-size:200% 100%;animation:rangka 1.4s ease-in-out infinite}
@@ -230,6 +241,14 @@ body.bersih{grid-template-rows:1fr;height:100dvh}
   #cuaca{left:2px}
   #layar{right:2px}
 }
+@container (max-width:760px){
+  #tingkat button{padding:0 7px;font-size:12px}
+  #tingkat .icon{display:none}
+}
+@container (max-width:420px){
+  #tingkat button{padding:0 3px;font-size:11px}
+  #tingkat{gap:0;left:4px;right:4px}
+}
 @media(prefers-reduced-motion:no-preference){
   @keyframes baru{from{background:#d6f5ec}to{background:transparent}}
   .baru{animation:baru 1.8s ease-out}
@@ -247,6 +266,7 @@ body.bersih{grid-template-rows:1fr;height:100dvh}
   <section id="kantor" aria-label="Denah kantor">
     <div id="lapis"></div>
     <div id="peringatan" role="alert" hidden></div>
+    <div id="absenPesan" role="status" hidden></div>
     <span class="sr" id="info" role="status" aria-atomic="true"></span>
     <div class="bar" id="layar">
       <button id="bersih" data-icon="panel" aria-pressed="false" aria-label="Sembunyikan panel"></button>
@@ -257,6 +277,7 @@ body.bersih{grid-template-rows:1fr;height:100dvh}
       <button data-lantai="0" data-icon="mobil">Parkir</button>
       <button data-lantai="1" data-icon="kopi">Musola &amp; dapur</button>
       <button data-lantai="2" data-icon="meja">Kantor</button>
+      <button data-lantai="3" data-icon="identitas">Karyawan</button>
     </div>
     <div class="bar" id="kendali" role="group" aria-label="Kendali tampilan" hidden>
       <button data-aksi="jauh" data-icon="minus" aria-label="Perkecil"></button>
@@ -286,6 +307,7 @@ body.bersih{grid-template-rows:1fr;height:100dvh}
   <aside>
     <nav aria-label="Panel kantor">
       <button data-tab="tim" data-icon="tim" aria-pressed="true">Tim <span id="jumlah"></span></button>
+      <button data-tab="absen" data-icon="identitas" aria-pressed="false">Absen</button>
       <button data-tab="aktivitas" data-icon="aktivitas" aria-pressed="false">Aktivitas</button>
       <button data-tab="kuota" data-icon="kuota" aria-pressed="false">Kuota</button>
     </nav>
@@ -295,6 +317,10 @@ body.bersih{grid-template-rows:1fr;height:100dvh}
         <label class="cari" data-icon="cari"><input type="search" id="cariBot" placeholder="Cari nama bot" aria-label="Cari nama bot"></label>
         <div id="memuat" class="rangka" aria-hidden="true"><i></i><i></i><i></i></div>
         <div id="semua"></div>
+      </section>
+      <section id="absen" aria-label="Absensi karyawan" hidden>
+        <p id="absenInfo" role="status">Membaca absensi…</p>
+        <div id="absenIsi"></div>
       </section>
       <section id="aktivitas" hidden></section>
       <section id="kuota" aria-labelledby="kuotaJudul" hidden><h2 id="kuotaJudul">Sisa kuota model</h2><p class="sub" id="kuotaSub">Membaca kuota…</p><div class="kuota-grid" id="kuotaIsi"></div></section>
@@ -394,7 +420,10 @@ function ganti(nama){
   filter='';
   panel(nama);renderSidebar();
 }
-for(const t of navigasi)t.onclick=()=>ganti(t.dataset.tab);
+for(const t of navigasi)t.onclick=()=>{
+  ganti(t.dataset.tab);
+  if(tab==='absen'&&kantor){akhiriTur();kantor.lantai(3);setTingkat(3)}
+};
 function buka(id){
   akhiriTur();
   for(const t of $('lapis').querySelectorAll('.sorotDaftar'))t.classList.remove('sorotDaftar');
@@ -594,6 +623,76 @@ function detik(){$('jam').textContent=jamWIB.format(Date.now())+' WIB'}
 detik();setInterval(detik,1000);
 let turId=null,jedaTur,lantaiAwal;
 const minimGerak=matchMedia('(prefers-reduced-motion: reduce)');
+const statusAbsen={
+  telat:['Telat','boss'],belum:['Belum absen','jeda'],sakit:['Sakit','gagal'],
+  izin:['Izin','selesai'],masuk:['Masuk','kerja'],pulang:['Pulang','selesai']
+};
+let staf=[],absensi=null;
+function pilihKaryawan(i){
+  akhiriTur();
+  if(tab!=='absen'||pilih)ganti('absen');
+  setTingkat(kantor.fokusKaryawan(i));
+  const baris=$('absenIsi').querySelector('[data-staf="'+i+'"]');
+  baris.focus({preventScroll:true});
+  if(matchMedia('(max-width:800px)').matches)$('kantor').scrollIntoView({block:'nearest'});
+  else {
+    const r=baris.getBoundingClientRect(),panel=$('panel').getBoundingClientRect();
+    $('panel').scrollTop+=Math.min(0,r.top-panel.top)+Math.max(0,r.bottom-panel.bottom);
+  }
+}
+function gambarAbsen(){
+  const jam=jamWIB.format(Date.now()).slice(0,5);
+  const rehat=jam>='11:30'&&jam<'12:30';
+  kantor?.susunKaryawan(staf,rehat);
+  const usang=!absensi||absensi.usang;
+  const pesan=!absensi?'Absensi belum tersedia. Mencoba lagi otomatis.':
+    absensi.tidakLengkap?'Absensi tidak lengkap. '+(staf.length?'Menampilkan data terakhir.':'Mencoba lagi otomatis.'):
+    usang?'Absensi usang. Menampilkan data terakhir.':
+    absensi.libur?'Libur · Tidak ada absensi hari ini.':
+    rehat?'Istirahat hingga 12.30 WIB':'';
+  $('absenInfo').classList.toggle('usang',usang);
+  $('absenInfo').textContent=pesan||staf.length+' karyawan · Jam masuk dan keluar (WIB)';
+  $('absenPesan').hidden=!pesan;
+  $('absenPesan').textContent=pesan;
+}
+function daftarAbsen(data){
+  const fokus=document.activeElement.dataset.staf;
+  $('absenIsi').replaceChildren();
+  staf=data.map((b,i)=>{
+    const grup=b.telat&&b.status==='masuk'?'telat':b.status;
+    const [label,kelas]=statusAbsen[grup];
+    return {...b,i,grup,label,kelas};
+  });
+  for(const [grup,[judul,kelas]] of Object.entries(statusAbsen)){
+    const items=staf.filter(b=>b.grup===grup).map(b=>{
+      const li=el('li'),t=el('button',null,kelas);
+      t.dataset.staf=b.i;
+      t.onclick=()=>pilihKaryawan(b.i);
+      t.disabled=!kantor;
+      const nama=el('span',b.nama,'nama');
+      if(b.status==='pulang'&&!b.keluar)nama.append(el('small',b.masuk?'Tanpa absen keluar':'Belum absen'));
+      t.append(avatar(b.nama),nama);
+      if(b.telat)t.append(el('span','Telat','lencana boss'));
+      if(b.masuk||b.keluar)t.append(el('span',(b.masuk||'–')+(b.keluar?' – '+b.keluar:''),'jamAbsen'));
+      li.append(t);return li;
+    });
+    daftar($('absenIsi'),judul,items);
+  }
+  if(fokus!=null)$('absenIsi').querySelector('[data-staf="'+fokus+'"]')?.focus({preventScroll:true});
+}
+async function muatAbsen(){
+  try{
+    const r=await fetch('/api/karyawan',{signal:AbortSignal.timeout(20000)});
+    const data=await r.json();
+    if(r.status===503&&data?.tidakLengkap)data.karyawan=absensi?.karyawan||[];
+    else if(!r.ok)throw Error();
+    if(JSON.stringify(data.karyawan)!==JSON.stringify(absensi?.karyawan))daftarAbsen(data.karyawan);
+    absensi=data;
+  }catch{if(absensi)absensi.usang=true}
+  gambarAbsen();
+  setTimeout(muatAbsen,60000);
+}
+muatAbsen();
 function aturUlang(){
   kantor?.awal();
   document.querySelector('[data-aksi=otomatis]').setAttribute('aria-pressed','false');
@@ -646,8 +745,9 @@ document.addEventListener('visibilitychange',jadwalkanTur);
 minimGerak.addEventListener('change',jadwalkanTur);
 
 import('/kantor-app').then(({bangun})=>{
-  const k=bangun({wadah:$('kantor'),label:$('lapis'),pilih:buka,onLantai:setTingkat,onLepas:()=>akhiriTur()});
+  const k=bangun({wadah:$('kantor'),label:$('lapis'),pilih:buka,pilihKaryawan,onLantai:setTingkat,onLepas:()=>akhiriTur()});
   kantor=k;if(bots.length)k.susun(bots,pendek);
+  if(absensi){daftarAbsen(absensi.karyawan);gambarAbsen()}
   const gerak=minimGerak;
   const rotasi=document.querySelector('[data-aksi=otomatis]');
   function aturRotasi(){
@@ -674,8 +774,15 @@ import('/kantor-app').then(({bangun})=>{
       awal:aturUlang})[t.dataset.aksi]();
   };
   $('tingkat').hidden=false;
-  $('tingkat').onclick=e=>{const t=e.target.closest('button');if(!t)return;akhiriTur();k.lantai(+t.dataset.lantai);setTingkat(+t.dataset.lantai)};
-  setTingkat(2);$('pesanKantor').hidden=true;
+  $('tingkat').onclick=e=>{
+    const t=e.target.closest('button');if(!t)return;
+    const n=+t.dataset.lantai;
+    akhiriTur();k.lantai(n);setTingkat(n);
+    if(n===3)ganti('absen');
+    if(n===2&&tab==='absen')ganti('tim');
+  };
+  if(tab==='absen')k.lantai(3);
+  setTingkat(tab==='absen'?3:2);$('pesanKantor').hidden=true;
 }).catch(e=>{console.error(e);$('pesanKantor').textContent='Denah 3D tidak bisa dimuat (perlu internet dan WebGL). Daftar bot tetap berjalan.'});
 function setTingkat(n){for(const b of $('tingkat').children)b.setAttribute('aria-pressed',+b.dataset.lantai===n)}
 // Sembunyikan panel dan layar penuh. Pilihan panel diingat di browser ini.
